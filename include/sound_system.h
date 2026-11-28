@@ -27,11 +27,15 @@ void Sound_SetMasterVolume(int volume);
 // options-screen volume sliders (0-10): live apply from the UI, and from saved storage
 void Sound_SetLiveVolumes(s32 musicVolume, s32 sfxVolume, s32 criesVolume);
 void Sound_ApplyOptionVolumes(SaveData *saveData);
+void Sound_ApplyOptionGBSounds(SaveData *saveData);
 void Sound_ResetFieldBGMStopOnce(void);
 void GF_MicPauseOnLidClose(void);
 void GF_MicResumeOnLidOpen(void);
 BOOL SoundSys_GetGBSoundsState(void);
+void SoundSys_SetGBSoundsState(u8 enabled);
 void SoundSys_ToggleGBSounds(void);
+void SoundSys_ApplyGBSounds(u8 enabled);
+void SoundSys_UpdateGBSoundsBGM(void);
 BOOL Sound_IsWaveOutPlaying(int channel);
 s8 *Sound_GetChatotBuffer(void);
 BOOL Sound_AllocWaveOutChannel(int channel);

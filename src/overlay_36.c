@@ -157,6 +157,7 @@ BOOL ov36_App_MainMenu_SelectOption_Continue_AppExec(OverlayManager *man, int *s
     Continue_LoadSaveData_HandleError(HEAPID_OV36, saveData);
 
     Sound_ApplyOptionVolumes(saveData); // saved slider levels take effect before any in-game audio plays
+    Sound_ApplyOptionGBSounds(saveData); // saved GB Sounds bit likewise
     Options_SetButtonModeOnMain(saveData, 0);
 
     if (!Save_SysInfo_MacAddressIsMine(sys_info) || !Save_SysInfo_RTCOffsetIsMine(sys_info)) {

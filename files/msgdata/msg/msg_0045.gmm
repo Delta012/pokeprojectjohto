@@ -312,4 +312,8 @@
 		<attribute name="window_context_name">used</attribute>
 		<language name="English">{ALN_CENTER}Reset</language>
 	</row>
+	<row id="msg_0045_00078" index="78">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">GB Sounds</language>
+	</row>
 </body>

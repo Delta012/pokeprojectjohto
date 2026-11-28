@@ -738,6 +738,7 @@ static void StartFanfareWaitTimer(u16 unused) {
 
 static BOOL Sound_StartSeq(enum SoundHandleNo handleNo, int playerNo, int bankNo, int playerPrio, u16 seqNo, u8 useGBSounds) {
     u16 playingSeqNo = seqNo;
+    int origBankNo = bankNo;
     if (useGBSounds == 1 && SoundSys_GetGBSoundsState() == 1) {
         u16 gbSeqNo = GBSounds_GetGBSeqNoByDSSeqNo(seqNo);
         if (seqNo != gbSeqNo) {
@@ -754,6 +755,10 @@ static BOOL Sound_StartSeq(enum SoundHandleNo handleNo, int playerNo, int bankNo
         }
     }
     BOOL success = NNS_SndArcPlayerStartSeqEx(GF_GetSoundHandle(handleNo), playerNo, bankNo, playerPrio, playingSeqNo);
+    if (!success && playingSeqNo != seqNo) {
+        playingSeqNo = seqNo; // GB variant failed to load; never leave the map silent
+        success = NNS_SndArcPlayerStartSeqEx(GF_GetSoundHandle(handleNo), playerNo, origBankNo, playerPrio, seqNo);
+    }
     GBSounds_SetAllocatableChannels();
     return success;
 }

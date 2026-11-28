@@ -5,10 +5,10 @@
 #include "constants/sndseq.h"
 
 #include "sound.h"
+#include "sound_playback.h"
+#include "sound_radio.h"
 #include "sound_system.h"
 #include "sound_system_internal.h"
-
-static void SoundSys_SetGBSoundsState(u8 enabled);
 
 static const u8 sSoundFootstepVariations[8][4] = {
     { 0,  42,  0, 0 },
@@ -21,7 +21,7 @@ static const u8 sSoundFootstepVariations[8][4] = {
     { 48, 117, 0, 0 },
 };
 
-static const u16 sGBSoundsSeqPairs[136][2] = {
+static const u16 sGBSoundsSeqPairs[137][2] = {
     { SEQ_GS_TITLE,              SEQ_GS_P_TITLE              },
     { SEQ_GS_TITLE01,            SEQ_GS_P_TITLE01            },
     { SEQ_GS_OPENING_TITLE_G,    SEQ_GS_P_OPENING_TITLE_G    },
@@ -105,6 +105,7 @@ static const u16 sGBSoundsSeqPairs[136][2] = {
     { SEQ_GS_E_RIVAL1,           SEQ_GS_P_E_RIVAL1           },
     { SEQ_GS_E_RIVAL2,           SEQ_GS_P_E_RIVAL2           },
     { SEQ_GS_TAIKAIMAE,          SEQ_GS_P_TAIKAIMAE          },
+    { SEQ_GS_TAIKAIMAE_D5,       SEQ_GS_P_TAIKAIMA_D5        },
     { SEQ_GS_TAIKAI,             SEQ_GS_P_TAIKAI             },
     { SEQ_GS_KAIDENPA,           SEQ_GS_P_KAIDENPA           },
     { SEQ_GS_SENKYO,             SEQ_GS_P_SENKYO             },
@@ -195,7 +196,7 @@ BOOL Sound_IsSelectSEMuted(void) {
     return *muted;
 }
 
-static void SoundSys_SetGBSoundsState(u8 enabled) {
+void SoundSys_SetGBSoundsState(u8 enabled) {
     u8 *gbSoundsEnabled = GF_SdatGetAttrPtr(SOUND_ATTR_GB_SOUNDS_ENABLED);
     *gbSoundsEnabled = enabled;
 }
@@ -205,20 +206,40 @@ BOOL SoundSys_GetGBSoundsState(void) {
     return *gbSoundsEnabled;
 }
 
-void SoundSys_ToggleGBSounds(void) {
-    if (!SoundSys_GetGBSoundsState()) {
-        SoundSys_SetGBSoundsState(TRUE);
-    } else {
-        SoundSys_SetGBSoundsState(FALSE);
+// swap the running track(s) to whatever the current GB Sounds state implies
+void SoundSys_UpdateGBSoundsBGM(void) {
+    if (GF_GetQueuedBGM() != 0) {
+        return; // a fade/queue is pending; it already plays under the new state
     }
-    if (GF_GetQueuedBGM() == 0) {
-        u16 seqNo = GF_GetCurrentPlayingBGM();
-        u8 volume = GF_SndWorkGetGbSoundsVolume();
-        if (seqNo != GBSounds_GetGBSeqNoByDSSeqNo(seqNo)) {
-            PlayBGM(seqNo);
+    if (SndRadio_CountPlayingSeq() > 0) {
+        u16 radioSeq = GBSounds_GetDSSeqNoByGBSeqNo(SndRadio_GetSeqNo());
+        if (radioSeq != GBSounds_GetGBSeqNoByDSSeqNo(radioSeq)) {
+            SndRadio_StopSeq(0);
+            SndRadio_StartSeq(radioSeq); // re-translates per current state
         }
-        GF_SndHandleMoveVolume(SND_HANDLE_FIELD, volume, 0);
+        return; // the radio player owns the music; the BGM bookkeeping is stale
     }
+    u16 seqNo = GF_GetCurrentPlayingBGM(); // always the DS id
+    if (seqNo != SEQ_NONE && seqNo != GBSounds_GetGBSeqNoByDSSeqNo(seqNo)) {
+        StopBGM(seqNo, 0); // stops both the DS and mapped GB sequence
+        PlayBGM(seqNo); // Sound_StartSeq re-translates per current state
+        int playerNo = GF_GetPlayerNoBySeq(seqNo);
+        if (playerNo != SOUND_PLAYER_NONE) {
+            GF_SndHandleMoveVolume(GF_GetSndHandleByPlayerNo(playerNo), GF_SndWorkGetGbSoundsVolume(), 0);
+        }
+    }
+}
+
+// single set-value entry point for every caller that changes the flag
+void SoundSys_ApplyGBSounds(u8 enabled) {
+    if (SoundSys_GetGBSoundsState() != enabled) {
+        SoundSys_SetGBSoundsState(enabled);
+        SoundSys_UpdateGBSoundsBGM();
+    }
+}
+
+void SoundSys_ToggleGBSounds(void) {
+    SoundSys_ApplyGBSounds(!SoundSys_GetGBSoundsState());
 }
 
 u16 GBSounds_GetGBSeqNoByDSSeqNo(u16 seqNo) {

@@ -31,6 +31,7 @@ void Options_Init(Options *options) {
     options->giveNicknames = 0; // on
     options->expShare = 0;     // on
     options->expMode = 1;      // deferred
+    options->gbSounds = 0;     // GB music off until the player opts in
     options->bgmVolume = OPTIONS_VOLUME_DEFAULT;   // 0-10
     options->sfxVolume = OPTIONS_VOLUME_DEFAULT;
     options->criesVolume = OPTIONS_VOLUME_DEFAULT;
@@ -163,6 +164,14 @@ u32 Options_GetExpMode(Options *options) {
 
 void Options_SetExpMode(Options *options, u32 value) {
     options->expMode = value;
+}
+
+u32 Options_GetGBSounds(Options *options) {
+    return options->gbSounds;
+}
+
+void Options_SetGBSounds(Options *options, u32 value) {
+    options->gbSounds = value;
 }
 
 u32 Options_GetBgmVolume(Options *options) {

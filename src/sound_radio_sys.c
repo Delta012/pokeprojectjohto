@@ -1,5 +1,7 @@
 #include "sound.h"
+#include "sound_gb.h"
 #include "sound_radio.h"
+#include "sound_system.h"
 
 int sRadioSeqNo = 0;
 NNSSndHandle sSndHandle = { NULL };
@@ -21,6 +23,9 @@ BOOL SndRadio_StartSeq(int seqNo) {
     BOOL result;
 
     StopMusic();
+    if (SoundSys_GetGBSoundsState() == TRUE) {
+        seqNo = GBSounds_GetGBSeqNoByDSSeqNo(seqNo); // identity for unmapped ids
+    }
     result = NNS_SndArcPlayerStartSeqEx(&sSndHandle, PLAYER_RADIO, NNS_SndArcGetSeqParam(seqNo)->bankNo, 65, seqNo);
     if (result != TRUE) {
         seqNo = 0;

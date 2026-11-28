@@ -287,6 +287,7 @@ enum RadioMusicPlayingSeq GetRadioMusicPlayingSeq(void) {
     case SEQ_GS_RADIO_R_201:
         return RADIO_MUSIC_SEQ_SINNOH_SOUNDS;
     case SEQ_GS_RADIO_UNKNOWN:
+    case SEQ_GS_P_RADIO_UNKNOWN:
         return RADIO_MUSIC_SEQ_UNOWN;
     case SEQ_GS_HUE:
     case SEQ_GS_P_HUE:

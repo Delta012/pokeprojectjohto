@@ -54,6 +54,7 @@ enum {
     MENU_ENTRY_BGM_VOLUME,
     MENU_ENTRY_SFX_VOLUME,
     MENU_ENTRY_CRIES_VOLUME,
+    MENU_ENTRY_GB_SOUNDS,
     MENU_ENTRY_6,
 
     MENU_ENTRY_COUNT,
@@ -122,6 +123,7 @@ static const s8 sOptionsApp_ClearRectXOffsets[MENU_ENTRY_COUNT] = {
     0,
     0,
     0,
+    0,
 };
 
 static const u32 sOptionsAppBgLayers[5] = {
@@ -143,6 +145,7 @@ static const int sNumChoicesPerMenuEntry[MENU_ENTRY_COUNT] = {
     11, // Background Music volume, 0-10
     11, // Sound Effects volume, 0-10
     11, // Pokémon Cries volume, 0-10
+    2,  // GB Sounds
     2,  // button-row carousel: Reset / Confirm / Quit
 };
 
@@ -184,19 +187,20 @@ static const u16 sOptionEntryLabelMsgIds[MENU_ENTRY_6] = {
     msg_0045_00072, // Background Music
     msg_0045_00073, // Sound Effects
     msg_0045_00074, // Pokémon Cries
+    msg_0045_00078, // GB Sounds
 };
 
 // Option pages, one per title-band tab; tapping a tab shows that page's rows
 // in the top-down row slots. The Confirm/Quit buttons are sprite-based and
 // sit below the row window, so they are visible on every page.
-static const u8 sOptionPageRowCounts[NELEMS(sCategoryTabMsgIds)] = { 6, 4, 4 };
+static const u8 sOptionPageRowCounts[NELEMS(sCategoryTabMsgIds)] = { 6, 4, 5 };
 static const u8 sOptionPageEntries[NELEMS(sCategoryTabMsgIds)][OPTION_ROW_COUNT] = {
     { MENU_ENTRY_TEXT_SPEED, MENU_ENTRY_3D_CAMERA, MENU_ENTRY_AUTOSAVE,
       MENU_ENTRY_SEND_TO_BOXES, MENU_ENTRY_GIVE_NICKNAMES, MENU_ENTRY_FRAME },
     { MENU_ENTRY_BATTLE_SCENE, MENU_ENTRY_BATTLE_STYLE,
       MENU_ENTRY_EXP_SHARE, MENU_ENTRY_EXP_MODE },
     { MENU_ENTRY_SOUND_METHOD, MENU_ENTRY_BGM_VOLUME,
-      MENU_ENTRY_SFX_VOLUME, MENU_ENTRY_CRIES_VOLUME },
+      MENU_ENTRY_SFX_VOLUME, MENU_ENTRY_CRIES_VOLUME, MENU_ENTRY_GB_SOUNDS },
 };
 
 // Text Speed's carousel slots in display order. The stored option value keeps
@@ -216,7 +220,7 @@ static const u8 sTextSpeedRawToChoice[6] = { 1, 2, 3, 0, 4, 5 };
 // Value strings for the added settings, indexed by (entry - first added
 // entry). Stock rows are reused where possible: On/Off, Exp Mode's
 // "Normal", volumes' "1".."10"; the new rows supply "Deferred" and "0".
-static const u16 sExtraEntryChoiceMsgIds[MENU_ENTRY_CRIES_VOLUME - MENU_ENTRY_3D_CAMERA + 1][11] = {
+static const u16 sExtraEntryChoiceMsgIds[MENU_ENTRY_6 - MENU_ENTRY_3D_CAMERA][11] = {
     { msg_0045_00012, msg_0045_00013 }, // 3D Camera: On, Off
     { msg_0045_00012, msg_0045_00013 }, // Autosave: On, Off
     { msg_0045_00012, msg_0045_00013 }, // Send to Boxes: On, Off
@@ -226,6 +230,7 @@ static const u16 sExtraEntryChoiceMsgIds[MENU_ENTRY_CRIES_VOLUME - MENU_ENTRY_3D
     { msg_0045_00076, msg_0045_00020, msg_0045_00021, msg_0045_00022, msg_0045_00023, msg_0045_00024, msg_0045_00025, msg_0045_00026, msg_0045_00027, msg_0045_00028, msg_0045_00029 }, // 0..10
     { msg_0045_00076, msg_0045_00020, msg_0045_00021, msg_0045_00022, msg_0045_00023, msg_0045_00024, msg_0045_00025, msg_0045_00026, msg_0045_00027, msg_0045_00028, msg_0045_00029 }, // 0..10
     { msg_0045_00076, msg_0045_00020, msg_0045_00021, msg_0045_00022, msg_0045_00023, msg_0045_00024, msg_0045_00025, msg_0045_00026, msg_0045_00027, msg_0045_00028, msg_0045_00029 }, // 0..10
+    { msg_0045_00013, msg_0045_00012 }, // GB Sounds: Off, On
 };
 
 static const TouchscreenHitbox sOptionsAppTouchscreenHitboxes[20] = {
@@ -561,6 +566,7 @@ BOOL OptionsMenu_Init(OverlayManager *manager, int *state) {
     data->options.bgmVolume = Options_GetBgmVolume(args->options);
     data->options.sfxVolume = Options_GetSfxVolume(args->options);
     data->options.criesVolume = Options_GetCriesVolume(args->options);
+    data->options.gbSounds = Options_GetGBSounds(args->options);
 
     data->menuInputPtr = args->menuInputStateMgr;
     data->playerOptionsUnused = args->options;
@@ -597,6 +603,7 @@ BOOL OptionsMenu_Exit(OverlayManager *manager, int *state) {
         data->options.bgmVolume = data->menuEntries[MENU_ENTRY_BGM_VOLUME].value;
         data->options.sfxVolume = data->menuEntries[MENU_ENTRY_SFX_VOLUME].value;
         data->options.criesVolume = data->menuEntries[MENU_ENTRY_CRIES_VOLUME].value;
+        data->options.gbSounds = data->menuEntries[MENU_ENTRY_GB_SOUNDS].value;
 
         Options_SetTextSpeed(data->playerOptions, data->options.textSpeed);
         Options_SetBattleScene(data->playerOptions, data->options.battleScene);
@@ -612,12 +619,14 @@ BOOL OptionsMenu_Exit(OverlayManager *manager, int *state) {
         Options_SetBgmVolume(data->playerOptions, data->options.bgmVolume);
         Options_SetSfxVolume(data->playerOptions, data->options.sfxVolume);
         Options_SetCriesVolume(data->playerOptions, data->options.criesVolume);
+        Options_SetGBSounds(data->playerOptions, data->options.gbSounds);
         Sound_SetLiveVolumes((s32)data->options.bgmVolume, (s32)data->options.sfxVolume, (s32)data->options.criesVolume);
     } else if (data->exitChoice == 2) {
         GF_SndSetMonoFlag(data->options.soundMethod);
         Options_SetTextSpeed(data->playerOptions, data->options.textSpeed);
         // Quit discards slider moves: push the untouched saved levels back
         Sound_SetLiveVolumes((s32)Options_GetBgmVolume(data->playerOptions), (s32)Options_GetSfxVolume(data->playerOptions), (s32)Options_GetCriesVolume(data->playerOptions));
+        SoundSys_ApplyGBSounds(Options_GetGBSounds(data->playerOptions));
     }
 
     String_Delete(data->frameNumText);
@@ -1052,6 +1061,7 @@ static void OptionsApp_LoadMenuEntriesData(OptionsApp_Data *data) {
     data->menuEntries[MENU_ENTRY_BGM_VOLUME].value = (data->options.bgmVolume < 11) ? data->options.bgmVolume : 10;
     data->menuEntries[MENU_ENTRY_SFX_VOLUME].value = (data->options.sfxVolume < 11) ? data->options.sfxVolume : 10;
     data->menuEntries[MENU_ENTRY_CRIES_VOLUME].value = (data->options.criesVolume < 11) ? data->options.criesVolume : 10;
+    data->menuEntries[MENU_ENTRY_GB_SOUNDS].value = data->options.gbSounds;
 }
 
 // Row slot the entry occupies on the active page, or -1 when the entry lives
@@ -1179,6 +1189,7 @@ static void OptionsApp_ResetToDefaults(OptionsApp_Data *data) {
     data->menuEntries[MENU_ENTRY_BGM_VOLUME].value = 10;
     data->menuEntries[MENU_ENTRY_SFX_VOLUME].value = 10;
     data->menuEntries[MENU_ENTRY_CRIES_VOLUME].value = 10;
+    data->menuEntries[MENU_ENTRY_GB_SOUNDS].value = 0;      // Off (stored default)
 
     data->options.textSpeed = sTextSpeedChoiceRawValues[data->menuEntries[MENU_ENTRY_TEXT_SPEED].value];
     data->options.battleScene = data->menuEntries[MENU_ENTRY_BATTLE_SCENE].value;
@@ -1194,6 +1205,7 @@ static void OptionsApp_ResetToDefaults(OptionsApp_Data *data) {
     data->options.bgmVolume = data->menuEntries[MENU_ENTRY_BGM_VOLUME].value;
     data->options.sfxVolume = data->menuEntries[MENU_ENTRY_SFX_VOLUME].value;
     data->options.criesVolume = data->menuEntries[MENU_ENTRY_CRIES_VOLUME].value;
+    data->options.gbSounds = data->menuEntries[MENU_ENTRY_GB_SOUNDS].value;
 
     Options_SetTextSpeed(data->playerOptions, data->options.textSpeed);
     Options_SetBattleScene(data->playerOptions, data->options.battleScene);
@@ -1209,6 +1221,7 @@ static void OptionsApp_ResetToDefaults(OptionsApp_Data *data) {
     Options_SetBgmVolume(data->playerOptions, data->options.bgmVolume);
     Options_SetSfxVolume(data->playerOptions, data->options.sfxVolume);
     Options_SetCriesVolume(data->playerOptions, data->options.criesVolume);
+    Options_SetGBSounds(data->playerOptions, data->options.gbSounds);
 
     // Side effects (text-speed sample retype, mono flag, frame GFX reload)
     // run through the entries' update path, same as at setup.
@@ -1257,6 +1270,9 @@ static void OptionsApp_UpdateMenuEntry(OptionsApp_Data *data, u16 menuEntryId) {
         break;
     case MENU_ENTRY_SOUND_METHOD:
         GF_SndSetMonoFlag(data->menuEntries[menuEntryId].value);
+        break;
+    case MENU_ENTRY_GB_SOUNDS:
+        SoundSys_ApplyGBSounds(data->menuEntries[menuEntryId].value);
         break;
     // All three volume rows preview live: the still-playing BGM, the click
     // SE that follows this hook, and (from the change call sites, never here

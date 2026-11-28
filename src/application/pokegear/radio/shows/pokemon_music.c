@@ -106,7 +106,7 @@ BOOL RadioShow_PokemonMusic_Setup(RadioShow *radioShow) {
     data->queuedMsg = msg_0416_00003 + data->weekday;
     switch (data->weekday) {
     case RTC_WEEK_SUNDAY:
-        if (Bag_HasItem(Save_Bag_Get(radioShow->saveData), ITEM_GB_SOUNDS, 1, data->heapID)) {
+        if (Bag_HasItem(Save_Bag_Get(radioShow->saveData), ITEM_GB_SOUNDS, 1, data->heapID) || SoundSys_GetGBSoundsState()) {
             data->queuedTrack = PKMUSTRACK_GBSOUNDS;
         } else {
             data->queuedTrack = PKMUSTRACK_MARCH;

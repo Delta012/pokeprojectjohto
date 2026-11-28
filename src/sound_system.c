@@ -987,6 +987,11 @@ void Sound_ApplyOptionVolumes(SaveData *saveData) {
     Sound_SetLiveVolumes((s32)Options_GetBgmVolume(options), (s32)Options_GetSfxVolume(options), (s32)Options_GetCriesVolume(options));
 }
 
+// saved GB Sounds bit takes effect before any in-game audio plays
+void Sound_ApplyOptionGBSounds(SaveData *saveData) {
+    SoundSys_SetGBSoundsState((u8)Options_GetGBSounds(Save_PlayerData_GetOptionsAddr(saveData)));
+}
+
 // wave-out (Chatot recorded cries, reversed cries) bypasses player volumes:
 // scale the linear gain byte; percent 100/0 are exact identities
 static u32 Sound_ScaleWaveVolumeForCries(u32 volume) {

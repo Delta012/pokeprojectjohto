@@ -20,7 +20,10 @@ typedef struct Options {
     u16 giveNicknames : 1;
     u16 expShare : 1;
     u16 expMode : 1;
-    u16 dummy2 : 10;
+    // Unlike the On/Off flags above, gbSounds stores 0 = Off: its carousel
+    // choice order is Off first, On second (options_app.c).
+    u16 gbSounds : 1;
+    u16 dummy2 : 9;
     u16 bgmVolume : 4;
     u16 sfxVolume : 4;
     u16 criesVolume : 4;
@@ -60,6 +63,8 @@ u32 Options_GetExpShare(Options *options);
 void Options_SetExpShare(Options *options, u32 value);
 u32 Options_GetExpMode(Options *options);
 void Options_SetExpMode(Options *options, u32 value);
+u32 Options_GetGBSounds(Options *options); // stored bit; 0 = Off
+void Options_SetGBSounds(Options *options, u32 value);
 u32 Options_GetBgmVolume(Options *options);
 void Options_SetBgmVolume(Options *options, u32 value);
 u32 Options_GetSfxVolume(Options *options);
