@@ -4,6 +4,8 @@
 
 #include "global.h"
 
+#include "constants/species.h"
+
 #include "data/resdat.naix"
 #include "msgdata/msg.naix"
 #include "msgdata/msg/msg_0045.h"
@@ -23,6 +25,7 @@
 #include "system.h"
 #include "touchscreen.h"
 #include "sound_playback.h"
+#include "sound_system.h"
 #include "wireless_status_icon.h"
 #include "vram_transfer_manager.h"
 
@@ -520,7 +523,7 @@ static void OptionsApp_PrintTextFrameString(OptionsApp_Data *data, String *frame
 static void OptionsApp_SetupInterfaceText(OptionsApp_Data *data);
 static void OptionsApp_LoadMenuEntriesData(OptionsApp_Data *data);
 static void OptionsApp_UpdateMenuEntry(OptionsApp_Data *data, u16 menuEntryId);
-static void OptionsApp_UpdateMenuEntryCarousel(OptionsApp_Data *data, u32 menuEntryId, OptionsApp_MenuEntry *menuEntry, s32 offset);
+static BOOL OptionsApp_UpdateMenuEntryCarousel(OptionsApp_Data *data, u32 menuEntryId, OptionsApp_MenuEntry *menuEntry, s32 offset);
 static void OptionsApp_HandleKeyInput(OptionsApp_Data *data, OptionsApp_MenuEntry *menuEntry);
 static void OptionsApp_HandleInput(OptionsApp_Data *data);
 static void OptionsApp_UpdateSelectionHighlight(OptionsApp_Data *data, u32 menuEntryId);
@@ -609,9 +612,12 @@ BOOL OptionsMenu_Exit(OverlayManager *manager, int *state) {
         Options_SetBgmVolume(data->playerOptions, data->options.bgmVolume);
         Options_SetSfxVolume(data->playerOptions, data->options.sfxVolume);
         Options_SetCriesVolume(data->playerOptions, data->options.criesVolume);
+        Sound_SetLiveVolumes((s32)data->options.bgmVolume, (s32)data->options.sfxVolume, (s32)data->options.criesVolume);
     } else if (data->exitChoice == 2) {
         GF_SndSetMonoFlag(data->options.soundMethod);
         Options_SetTextSpeed(data->playerOptions, data->options.textSpeed);
+        // Quit discards slider moves: push the untouched saved levels back
+        Sound_SetLiveVolumes((s32)Options_GetBgmVolume(data->playerOptions), (s32)Options_GetSfxVolume(data->playerOptions), (s32)Options_GetCriesVolume(data->playerOptions));
     }
 
     String_Delete(data->frameNumText);
@@ -1214,6 +1220,15 @@ static void OptionsApp_ResetToDefaults(OptionsApp_Data *data) {
     PlaySE(SEQ_SE_GS_GEARCANCEL);
 }
 
+// Live-apply all three volume rows from the carousel's current values, so
+// moving one row never reverts the other rows' unsaved previews to their
+// saved levels (each change previews the whole trio).
+static void OptionsApp_ApplyLiveVolumes(const OptionsApp_Data *data) {
+    Sound_SetLiveVolumes((s32)data->menuEntries[MENU_ENTRY_BGM_VOLUME].value,
+                         (s32)data->menuEntries[MENU_ENTRY_SFX_VOLUME].value,
+                         (s32)data->menuEntries[MENU_ENTRY_CRIES_VOLUME].value);
+}
+
 static void OptionsApp_UpdateMenuEntry(OptionsApp_Data *data, u16 menuEntryId) {
     String *choice;
     u16 x;
@@ -1243,24 +1258,44 @@ static void OptionsApp_UpdateMenuEntry(OptionsApp_Data *data, u16 menuEntryId) {
     case MENU_ENTRY_SOUND_METHOD:
         GF_SndSetMonoFlag(data->menuEntries[menuEntryId].value);
         break;
+    // All three volume rows preview live: the still-playing BGM, the click
+    // SE that follows this hook, and (from the change call sites, never here
+    // at setup/repaint) OptionsApp_PlayCrySample() each show the new levels.
+    case MENU_ENTRY_BGM_VOLUME:
+    case MENU_ENTRY_SFX_VOLUME:
+    case MENU_ENTRY_CRIES_VOLUME:
+        OptionsApp_ApplyLiveVolumes(data);
+        break;
     }
 }
 
-static void OptionsApp_UpdateMenuEntryCarousel(OptionsApp_Data *data, u32 menuEntryId, OptionsApp_MenuEntry *menuEntry, s32 offset) {
+// The carousel never wraps: a step past the row's first or last choice does
+// nothing and returns FALSE, so callers can skip repaint/SE/sample for it.
+static BOOL OptionsApp_UpdateMenuEntryCarousel(OptionsApp_Data *data, u32 menuEntryId, OptionsApp_MenuEntry *menuEntry, s32 offset) {
+    s32 newValue;
+
     if (offset == 0) {
-        return;
+        return FALSE;
     }
+
+    newValue = (s32)menuEntry->value + offset;
+    if (newValue < 0 || newValue >= (s32)menuEntry->numStrings) {
+        return FALSE;
+    }
+    menuEntry->value = (u16)newValue;
 
     int slot = OptionsApp_GetEntrySlot(data, menuEntryId);
     if (slot >= 0) {
         Sprite_SetAnimCtrlSeq(data->sprites[sRowArrowSprites[slot][offset > 0]], 1);
     }
+    return TRUE;
+}
 
-    if (offset > 0) {
-        menuEntry->value = (menuEntry->value + offset) % menuEntry->numStrings;
-    } else {
-        menuEntry->value = (menuEntry->value + menuEntry->numStrings - 1) % menuEntry->numStrings;
-    }
+// Cries-row sample (only from real carousel changes): stop any cry still on
+// PV/CHORUS first, so every step is heard at the new level even on fast moves
+static void OptionsApp_PlayCrySample(void) {
+    StopCry(0);
+    PlayCry(SPECIES_PIKACHU, 0);
 }
 
 static void OptionsApp_HandleKeyInput(OptionsApp_Data *data, OptionsApp_MenuEntry *menuEntry) {
@@ -1274,24 +1309,36 @@ static void OptionsApp_HandleKeyInput(OptionsApp_Data *data, OptionsApp_MenuEntr
     }
 
     if (data->currentMenuEntryId != MENU_ENTRY_6) {
+        BOOL carouselMoved = FALSE;
         if (gSystem.newKeys & PAD_KEY_RIGHT) {
-            OptionsApp_UpdateMenuEntryCarousel(data, data->currentMenuEntryId, menuEntry, 1);
-            OptionsApp_UpdateMenuEntry(data, data->currentMenuEntryId);
-            PlaySE(SEQ_SE_DP_SELECT);
+            carouselMoved = OptionsApp_UpdateMenuEntryCarousel(data, data->currentMenuEntryId, menuEntry, 1);
         } else if (gSystem.newKeys & PAD_KEY_LEFT) {
-            OptionsApp_UpdateMenuEntryCarousel(data, data->currentMenuEntryId, menuEntry, -1);
+            carouselMoved = OptionsApp_UpdateMenuEntryCarousel(data, data->currentMenuEntryId, menuEntry, -1);
+        }
+        if (carouselMoved) {
             OptionsApp_UpdateMenuEntry(data, data->currentMenuEntryId);
             PlaySE(SEQ_SE_DP_SELECT);
+            if (data->currentMenuEntryId == MENU_ENTRY_CRIES_VOLUME) {
+                OptionsApp_PlayCrySample();
+            }
         }
     } else {
         // Button-row carousel: on screen left-to-right Reset, Confirm,
-        // Quit; values 2, 1, 0. Left walks left, wrapping.
+        // Quit; values 2, 1, 0. Left walks left; like the option rows the
+        // carousel does not wrap at the ends.
+        BOOL buttonMoved = FALSE;
         if (gSystem.newKeys & PAD_KEY_LEFT) {
-            data->menuEntries[data->currentMenuEntryId].value = (data->menuEntries[data->currentMenuEntryId].value + 1) % 3;
-            OptionsApp_UpdateSelectionHighlight(data, data->currentMenuEntryId);
-            PlaySE(SEQ_SE_DP_SELECT);
+            if (data->menuEntries[data->currentMenuEntryId].value < 2) {
+                data->menuEntries[data->currentMenuEntryId].value++;
+                buttonMoved = TRUE;
+            }
         } else if (gSystem.newKeys & PAD_KEY_RIGHT) {
-            data->menuEntries[data->currentMenuEntryId].value = (data->menuEntries[data->currentMenuEntryId].value + 2) % 3;
+            if (data->menuEntries[data->currentMenuEntryId].value > 0) {
+                data->menuEntries[data->currentMenuEntryId].value--;
+                buttonMoved = TRUE;
+            }
+        }
+        if (buttonMoved) {
             OptionsApp_UpdateSelectionHighlight(data, data->currentMenuEntryId);
             PlaySE(SEQ_SE_DP_SELECT);
         }
@@ -1387,12 +1434,16 @@ static void OptionsApp_HandleInput(OptionsApp_Data *data) {
             OptionsApp_MenuEntry *entry = &data->menuEntries[data->currentMenuEntryId];
 
             u32 value = sOptionsAppHitboxRowSides[hitboxIndex][1];
-            OptionsApp_UpdateMenuEntryCarousel(data, data->currentMenuEntryId, entry, (value == 3) ? -1 : 1);
-            OptionsApp_UpdateMenuEntry(data, data->currentMenuEntryId);
+            if (OptionsApp_UpdateMenuEntryCarousel(data, data->currentMenuEntryId, entry, (value == 3) ? -1 : 1)) {
+                OptionsApp_UpdateMenuEntry(data, data->currentMenuEntryId);
+                PlaySE(SEQ_SE_DP_SELECT);
+                if (data->currentMenuEntryId == MENU_ENTRY_CRIES_VOLUME) {
+                    OptionsApp_PlayCrySample();
+                }
+            }
             OptionsApp_UpdateSelectionHighlight(data, data->currentMenuEntryId);
             OptionsApp_HideBorderOnConfirmRow(data);
             data->menuInputState = 1;
-            PlaySE(SEQ_SE_DP_SELECT);
             break;
         }
         }

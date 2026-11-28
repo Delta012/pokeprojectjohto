@@ -7,6 +7,7 @@
 
 #include "communication_core_internal.h"
 #include "heap.h"
+#include "player_data.h"
 #include "sound.h"
 #include "sound_gb.h"
 #include "sound_playback.h"
@@ -22,6 +23,7 @@ static MICAutoParam sSoundMicAutoParam;
 static s8 sSoundChatotBuffer[2000] __attribute__((aligned(32)));
 
 static void Sound_ResetAndLoadSceneSoundEffects(int scene);
+static u32 Sound_ScaleWaveVolumeForCries(u32 volume);
 static void Sound_PlayBGMForFieldScene(u16 seqNo, int mode);
 static void Sound_ResumeFieldBGM(u16 seqNo, u16 previousSeqNo);
 static void Sound_PlayBGMForBattleScene(u16 seqNo, int mode);
@@ -771,6 +773,7 @@ void Sound_FreeWaveOutChannel(int channel) {
 }
 
 BOOL Sound_StartWaveOut(SoundWaveOutParam *param, int channel) {
+    param->volume = (int)Sound_ScaleWaveVolumeForCries((u32)param->volume); // wave-out bypasses the players; Cries slider, linear domain
     BOOL success = NNS_SndWaveOutStart(*param->handle, param->format, param->data, param->loopFlag, param->loopStartSample, param->samples, param->sampleRate, param->volume, param->speed, param->pan);
     if (!success) {
         Sound_FreeWaveOutChannel(channel);
@@ -798,6 +801,7 @@ void Sound_SetWaveOutSpeed(int channel, u32 speed) {
 }
 
 void Sound_SetWaveOutVolume(int channel, int volume) {
+    volume = (int)Sound_ScaleWaveVolumeForCries((u32)volume); // Cries slider, before the voice-chat duck
     if (Comm_IsWifiVoiceChatEnabled() == 1) {
         NNS_SndWaveOutSetVolume(*Sound_GetWaveOutHandle(channel), volume / 5);
     } else {
@@ -939,6 +943,54 @@ BOOL GF_SndGetAfterFadeDelayTimer(void) {
 
 void Sound_SetMasterVolume(int volume) {
     NNS_SndSetMasterVolume(volume);
+}
+
+// Options sliders (0-10) to engine volumes. Each slider scales its audio group's
+// amplitude by value/10 (5 = half, 1 = a tenth). Sequenced audio rides the
+// per-player group dB offset (lib/NitroSystem/src/snd_player.c): in the engine dB
+// scale (0 = max, -723 = silent) an amplitude fraction f is a constant offset of
+// round(200*log10(f)) tenths-of-dB. 10 -> 0 offset = bit-identical stock output;
+// 0 -> -4096, far under the -723 clamp, = exactly zero gain.
+static const s16 sOptionsVolumeDecibels[OPTIONS_VOLUME_MAX + 1] = { -4096, -200, -140, -105, -80, -60, -44, -31, -19, -9, 0 };
+// wave-out bypasses the players; its volume byte is linear gain -> plain percent.
+// 100/0 are integer-exact, so slider 10/0 stay exact.
+static const u32 sOptionsVolumePercent[OPTIONS_VOLUME_MAX + 1] = { 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 };
+static u32 sCriesVolumeLevel = OPTIONS_VOLUME_DEFAULT; // current Cries slider level (wave-out scaling)
+
+// pushes slider levels straight to the engine, no storage write (options-screen feedback)
+void Sound_SetLiveVolumes(s32 musicVolume, s32 sfxVolume, s32 criesVolume) {
+    // clamp here, once: a corrupt save bitfield (4 bits) must never index the tables out of range
+    if (musicVolume < 0) {
+        musicVolume = 0;
+    } else if (musicVolume > OPTIONS_VOLUME_MAX) {
+        musicVolume = OPTIONS_VOLUME_MAX;
+    }
+    if (sfxVolume < 0) {
+        sfxVolume = 0;
+    } else if (sfxVolume > OPTIONS_VOLUME_MAX) {
+        sfxVolume = OPTIONS_VOLUME_MAX;
+    }
+    if (criesVolume < 0) {
+        criesVolume = 0;
+    } else if (criesVolume > OPTIONS_VOLUME_MAX) {
+        criesVolume = OPTIONS_VOLUME_MAX;
+    }
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_MUSIC, sOptionsVolumeDecibels[musicVolume]);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_SOUND, sOptionsVolumeDecibels[sfxVolume]);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_CRY, sOptionsVolumeDecibels[criesVolume]);
+    sCriesVolumeLevel = (u32)criesVolume;
+}
+
+// reads the saved options and applies them (boot, continue, options exit)
+void Sound_ApplyOptionVolumes(SaveData *saveData) {
+    Options *options = Save_PlayerData_GetOptionsAddr(saveData);
+    Sound_SetLiveVolumes((s32)Options_GetBgmVolume(options), (s32)Options_GetSfxVolume(options), (s32)Options_GetCriesVolume(options));
+}
+
+// wave-out (Chatot recorded cries, reversed cries) bypasses player volumes:
+// scale the linear gain byte; percent 100/0 are exact identities
+static u32 Sound_ScaleWaveVolumeForCries(u32 volume) {
+    return volume * sOptionsVolumePercent[sCriesVolumeLevel] / 100;
 }
 
 s8 *Sound_GetChatotBuffer(void) {

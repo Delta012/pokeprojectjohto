@@ -28,6 +28,9 @@ typedef struct Options {
     u16 dummy4 : 16; // pad to 8 bytes; Options_Copy copies via MI_CpuCopy8
 } Options; // size: 0x8
 
+#define OPTIONS_VOLUME_DEFAULT 10 // 0 = mute, 10 = stock volume, all three sliders
+#define OPTIONS_VOLUME_MAX 10     // carousel top value
+
 Options *Options_New(enum HeapID heapID);
 void Options_Copy(Options *src, Options *dest);
 void Options_Init(Options *options);

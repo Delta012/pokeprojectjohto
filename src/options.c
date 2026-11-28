@@ -31,9 +31,9 @@ void Options_Init(Options *options) {
     options->giveNicknames = 0; // on
     options->expShare = 0;     // on
     options->expMode = 1;      // deferred
-    options->bgmVolume = 10;   // 0-10
-    options->sfxVolume = 10;
-    options->criesVolume = 10;
+    options->bgmVolume = OPTIONS_VOLUME_DEFAULT;   // 0-10
+    options->sfxVolume = OPTIONS_VOLUME_DEFAULT;
+    options->criesVolume = OPTIONS_VOLUME_DEFAULT;
 }
 
 void Options_SetButtonModeOnMain(SaveData *saveData, u32 buttonMode) {

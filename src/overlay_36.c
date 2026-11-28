@@ -27,6 +27,7 @@
 #include "pokewalker.h"
 #include "safari_zone.h"
 #include "sav_system_info.h"
+#include "sound_system.h"
 #include "sys_flags.h"
 #include "sys_vars.h"
 #include "igt_counter.h"
@@ -155,6 +156,7 @@ BOOL ov36_App_MainMenu_SelectOption_Continue_AppExec(OverlayManager *man, int *s
 
     Continue_LoadSaveData_HandleError(HEAPID_OV36, saveData);
 
+    Sound_ApplyOptionVolumes(saveData); // saved slider levels take effect before any in-game audio plays
     Options_SetButtonModeOnMain(saveData, 0);
 
     if (!Save_SysInfo_MacAddressIsMine(sys_info) || !Save_SysInfo_RTCOffsetIsMine(sys_info)) {

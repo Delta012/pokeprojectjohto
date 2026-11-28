@@ -62,6 +62,10 @@ void NitroMain(void) {
     gMainOverlayState.args.saveData = SaveData_New();
     Sound_ResetFieldBGMStopOnce();
     InitSoundData(Save_Chatot_Get(gMainOverlayState.args.saveData), Save_PlayerData_GetOptionsAddr(gMainOverlayState.args.saveData));
+    // Slider levels are NOT applied here on purpose: everything up to save-load
+    // (intro, title, main menu) plays at stock volume; the saved levels take
+    // effect when a save is loaded (Continue) and for new games via the
+    // 10 = stock defaults.
     Init_Timer3();
     if (Comm_LoadAndInitDwc(HEAP_ID_3) == 3) {
         ShowWFCUserInfoWarning(HEAP_ID_3, 0);

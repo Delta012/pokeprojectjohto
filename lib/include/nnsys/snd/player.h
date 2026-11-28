@@ -5,6 +5,12 @@ typedef struct NNSSndHandle {
     struct NNSSndSeqPlayer *player;
 } NNSSndHandle;
 
+// per-group dB offset added at every playing sequence's volume combine
+// (pokeprojectjohto; see lib/NitroSystem/src/snd_player.c)
+#define NNS_SND_GROUP_MUSIC 0
+#define NNS_SND_GROUP_SOUND 1
+#define NNS_SND_GROUP_CRY   2
+
 void NNS_SndHandleInit(NNSSndHandle *handle);
 void NNS_SndHandleReleaseSeq(NNSSndHandle *handle);
 void NNS_SndPlayerStopSeqByPlayerNo(int playerNo, int fadeFrame);
@@ -14,5 +20,6 @@ BOOL NNS_SndPlayerCreateHeap(int playerNo, NNSSndHeapHandle heap, u32 size);
 void NNS_SndPlayerPauseByPlayerNo(int playerNo, BOOL flag);
 int NNS_SndPlayerCountPlayingSeqByPlayerNo(int playerNo);
 void NNS_SndPlayerSetPlayerVolume(int playerNo, u8 volume);
+void NNS_SndSetGroupVolumeOffset(int group, s16 decibels);
 
 #endif // GUARD_PLAYER_H

@@ -4,6 +4,18 @@
 
 #define SND_DECIBEL_SILENT (-723)
 
+// pokeprojectjohto: the options-screen volume sliders ride here as a per-group dB
+// offset, added on top of player/init/ext volumes and the fader at every combine.
+// Keyed by the routing player (the PLAYER_PV..PLAYER_RADIO index from
+// include/constants/sndseq.h that StartSeq receives = playerInfo's index into
+// gSndPlayerInfo); player->playerNo is NOT the routing player, it is the fixed
+// driver slot (0-15) the sequence player got at init.
+// music = FIELD, BGM, OPED, RADIO; sound = ME (fanfares), SE_1..4; cry = PV.
+// Engine dB scale: 0 = no change, <= -723 = silent. Set via NNS_SndSetGroupVolumeOffset
+// from src/sound_system.c (driven by the options layer).
+s16 gSndGroupVolumeDecibel[3]; // index = NNS_SND_GROUP_* (lib/include/nnsys/snd/player.h)
+static const u8 sSndPlayerGroup[10] = { 2, 0, 1, 1, 1, 1, 1, 0, 0, 0 }; // routing player -> group; routing players >=10 -> sound
+
 void InitPlayer(NNSSndSeqPlayer *player);
 void InsertPlayerList(SndPlayerInfo *info, NNSSndSeqPlayer *player);
 void InsertPrioList(NNSSndSeqPlayer *player);
@@ -15,6 +27,10 @@ void SetPlayerPriority(NNSSndSeqPlayer *player, int prio);
 
 void NNS_SndPlayerSetPlayerVolume(int playerNo, u8 volume) {
     gSndPlayerInfoVolume[playerNo].value = volume;
+}
+
+void NNS_SndSetGroupVolumeOffset(int group, s16 decibels) {
+    gSndGroupVolumeDecibel[group] = decibels;
 }
 
 void NNS_SndPlayerSetPlayableSeqCount(int playerNo, int seqCount) {
@@ -272,11 +288,15 @@ void NNSi_SndPlayerMain(void) {
             ShutdownPlayer(player);
         } else {
             s32 extDecibel, initDecibel, playerDecibel;
+            int routingNo;
             NNSi_SndFaderUpdate(&player->fader);
             extDecibel = _0210D750[player->extVolume];
             initDecibel = _0210D750[player->initVolume];
             playerDecibel = _0210D750[player->playerInfo->volume];
             volume = CombineDecibels(playerDecibel, initDecibel, extDecibel, _0210D750[NNSi_SndFaderGet(&player->fader) >> 8]);
+            // routing player = playerInfo's index (same term playerDecibel above came from)
+            routingNo = (int)(player->playerInfo - gSndPlayerInfo);
+            volume += gSndGroupVolumeDecibel[routingNo >= 0 && routingNo < (int)(sizeof(sSndPlayerGroup) / sizeof(sSndPlayerGroup[0])) ? sSndPlayerGroup[routingNo] : 1];
             if (volume < -32768) {
                 volume = -32768;
             } else if (volume > 32767) {
