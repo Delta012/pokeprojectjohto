@@ -2,6 +2,8 @@
 #include <nnsys/snd_internal.h>
 #include <stddef.h>
 
+#include "constants/sndseq.h"
+
 #define SND_DECIBEL_SILENT (-723)
 
 // pokeprojectjohto: the options-screen volume sliders ride here as a per-group dB
@@ -11,10 +13,39 @@
 // gSndPlayerInfo); player->playerNo is NOT the routing player, it is the fixed
 // driver slot (0-15) the sequence player got at init.
 // music = FIELD, BGM, OPED, RADIO; sound = ME (fanfares), SE_1..4; cry = PV.
+// Footstep and wall-bump SEs override to the step group by sequence id.
 // Engine dB scale: 0 = no change, <= -723 = silent. Set via NNS_SndSetGroupVolumeOffset
 // from src/sound_system.c (driven by the options layer).
-s16 gSndGroupVolumeDecibel[3]; // index = NNS_SND_GROUP_* (lib/include/nnsys/snd/player.h)
+s16 gSndGroupVolumeDecibel[4]; // index = NNS_SND_GROUP_* (lib/include/nnsys/snd/player.h)
 static const u8 sSndPlayerGroup[10] = { 2, 0, 1, 1, 1, 1, 1, 0, 0, 0 }; // routing player -> group; routing players >=10 -> sound
+
+// pokeprojectjohto: footsteps (all terrain variants) and wall bumps share the
+// SE/FIELD players with other sounds, so the options' Step Effects slider
+// splits them out by id. Keep in sync with the tables in
+// src/player_avatar_movement.c.
+static const u16 sSndStepSeqNos[] = {
+    SEQ_SE_DP_BOX01,      SEQ_SE_DP_BOX02,    SEQ_SE_DP_WALL_HIT,   SEQ_SE_DP_WALL_HIT2,
+    SEQ_SE_DP_FOOT3_0,    SEQ_SE_DP_FOOT3_1,  SEQ_SE_DP_KUSA,       SEQ_SE_DP_MARSH_WALK,
+    SEQ_SE_GS_OCHIBA,     SEQ_SE_GS_ASHIOTO,  SEQ_SE_GS_ASHIOTO_A_WALK,
+    SEQ_SE_GS_ASHIOTO_A,  SEQ_SE_GS_ASHIOTO_B, SEQ_SE_GS_ASHIOTO_C,
+    SEQ_SE_GS_ASHIOTO_D,  SEQ_SE_GS_ASHIOTO_D_2, SEQ_SE_GS_ASHIOTO_E,
+    SEQ_SE_GS_ASHIOTO_F,  SEQ_SE_GS_ASHIOTO_G, SEQ_SE_GS_ASHIOTO_H,
+    SEQ_SE_GS_EDAPAKI,    SEQ_SE_GS_KUSA2,
+};
+
+static int SndGetVolumeGroup(int routingNo, int seqNo) {
+    u32 i;
+
+    for (i = 0; i < sizeof(sSndStepSeqNos) / sizeof(sSndStepSeqNos[0]); i++) {
+        if (sSndStepSeqNos[i] == (u16)seqNo) {
+            return NNS_SND_GROUP_STEP;
+        }
+    }
+    if (routingNo >= 0 && routingNo < (int)(sizeof(sSndPlayerGroup) / sizeof(sSndPlayerGroup[0]))) {
+        return sSndPlayerGroup[routingNo];
+    }
+    return NNS_SND_GROUP_SOUND;
+}
 
 void InitPlayer(NNSSndSeqPlayer *player);
 void InsertPlayerList(SndPlayerInfo *info, NNSSndSeqPlayer *player);
@@ -296,7 +327,7 @@ void NNSi_SndPlayerMain(void) {
             volume = CombineDecibels(playerDecibel, initDecibel, extDecibel, _0210D750[NNSi_SndFaderGet(&player->fader) >> 8]);
             // routing player = playerInfo's index (same term playerDecibel above came from)
             routingNo = (int)(player->playerInfo - gSndPlayerInfo);
-            volume += gSndGroupVolumeDecibel[routingNo >= 0 && routingNo < (int)(sizeof(sSndPlayerGroup) / sizeof(sSndPlayerGroup[0])) ? sSndPlayerGroup[routingNo] : 1];
+            volume += gSndGroupVolumeDecibel[SndGetVolumeGroup(routingNo, player->seqNo)];
             if (volume < -32768) {
                 volume = -32768;
             } else if (volume > 32767) {

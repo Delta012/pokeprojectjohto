@@ -54,10 +54,13 @@ enum {
     MENU_ENTRY_BGM_VOLUME,
     MENU_ENTRY_SFX_VOLUME,
     MENU_ENTRY_CRIES_VOLUME,
+    MENU_ENTRY_STEP_VOLUME,
     MENU_ENTRY_GB_SOUNDS,
     MENU_ENTRY_6,
 
     MENU_ENTRY_COUNT,
+
+    MENU_ENTRY_NONE = MENU_ENTRY_COUNT, // fresh open: nothing under the cursor
 };
 
 // Fixed row slots: window rows, backdrop bands, arrow sprite pairs.
@@ -70,9 +73,10 @@ typedef struct OptionsApp_Data {
     u32 setupAndFreeState;
     u32 fadeUnused; // unused, game writes 0 here when it's about to start a fade, but never reads from here
     u32 exitChoice : 2;
-    u32 currentMenuEntryId : 4;
+    u32 currentMenuEntryId : 5; // MENU_ENTRY_NONE when nothing is selected
     u32 optionPage : 2; // active category tab page
-    u32 unk10_5 : 13; // unused
+    u32 closeConfirmPending : 1; // Yes/No prompt before leaving without saving
+    u32 unk10_10 : 11; // unused
     u32 reloadFrameGfx : 1;
     u32 unk10_22 : 10; // unused
     BgConfig *bgConfig;
@@ -95,14 +99,22 @@ typedef struct OptionsApp_Data {
         };
     } windows;
     OptionsApp_MenuEntry menuEntries[MENU_ENTRY_COUNT];
+    u8 savedValues[MENU_ENTRY_COUNT]; // values when the menu opened (or Reset wrote)
     SpriteSystem *spriteRenderer;
     SpriteManager *spriteGfxHandler;
     Sprite *sprites[16];
     u8 filler308[20];
     u32 menuInputState;
-    String *frameNumText;
     u8 textPrinter;
-} OptionsApp_Data; // size: 0x628
+    String *bandText;    // wrapped full text of the help band
+    String *bandVisible; // the two-line slice currently shown (printer reads it while typing)
+    u16 bandScrollLine;  // index of the first visible line within bandText
+    u16 bandLineCount;   // total wrapped lines of bandText
+    u16 bandScrollTimer; // frames until the band advances one line
+    u16 bandScrollFrame; // 1..16 while the band pixels slide, 0 when idle
+    u8 *bandScratch;     // pixel copy of the visible lines, slide source
+    u8 bandPreviewTyped; // Text Speed preview already typed on this print
+} OptionsApp_Data; // size: 0x634
 
 // How far left each row's value erase band reaches, from the stock base x 108.
 // Labels are centred on 181 and start no earlier than x 140, so only Frame
@@ -113,6 +125,7 @@ static const s8 sOptionsApp_ClearRectXOffsets[MENU_ENTRY_COUNT] = {
     0,
     0,
     -0x10, // Frame: wider stock erase band
+    0,
     0,
     0,
     0,
@@ -145,8 +158,9 @@ static const int sNumChoicesPerMenuEntry[MENU_ENTRY_COUNT] = {
     11, // Background Music volume, 0-10
     11, // Sound Effects volume, 0-10
     11, // Pokémon Cries volume, 0-10
+    11, // Step Effects volume, 0-10
     2,  // GB Sounds
-    2,  // button-row carousel: Reset / Confirm / Quit
+    2,  // button-row carousel: Reset / Confirm / Close
 };
 
 // Cursor border (GF_BG_LYR_MAIN_0 vertical scroll) per row slot, top to
@@ -187,20 +201,43 @@ static const u16 sOptionEntryLabelMsgIds[MENU_ENTRY_6] = {
     msg_0045_00072, // Background Music
     msg_0045_00073, // Sound Effects
     msg_0045_00074, // Pokémon Cries
+    msg_0045_00098, // Step Effects
     msg_0045_00078, // GB Sounds
+};
+
+// Explanations shown on the top-screen help band for the row the cursor
+// rests on, indexed by menu entry id (the button row clears the band).
+static const u16 sOptionEntryDescriptionMsgIds[MENU_ENTRY_6] = {
+    msg_0045_00079, // Text Speed
+    msg_0045_00080, // Battle Animations
+    msg_0045_00081, // Battle Style
+    msg_0045_00082, // Sound Output
+    msg_0045_00083, // Frame Type
+    msg_0045_00084, // 3D Camera
+    msg_0045_00085, // Autosave
+    msg_0045_00086, // Send to Boxes
+    msg_0045_00087, // Give Nicknames
+    msg_0045_00088, // Exp Share
+    msg_0045_00089, // Exp Mode
+    msg_0045_00090, // Background Music
+    msg_0045_00091, // Sound Effects
+    msg_0045_00092, // Pokémon Cries
+    msg_0045_00099, // Step Effects
+    msg_0045_00093, // GB Sounds
 };
 
 // Option pages, one per title-band tab; tapping a tab shows that page's rows
 // in the top-down row slots. The Confirm/Quit buttons are sprite-based and
 // sit below the row window, so they are visible on every page.
-static const u8 sOptionPageRowCounts[NELEMS(sCategoryTabMsgIds)] = { 6, 4, 5 };
+static const u8 sOptionPageRowCounts[NELEMS(sCategoryTabMsgIds)] = { 6, 4, 6 };
 static const u8 sOptionPageEntries[NELEMS(sCategoryTabMsgIds)][OPTION_ROW_COUNT] = {
     { MENU_ENTRY_TEXT_SPEED, MENU_ENTRY_3D_CAMERA, MENU_ENTRY_AUTOSAVE,
       MENU_ENTRY_SEND_TO_BOXES, MENU_ENTRY_GIVE_NICKNAMES, MENU_ENTRY_FRAME },
     { MENU_ENTRY_BATTLE_SCENE, MENU_ENTRY_BATTLE_STYLE,
       MENU_ENTRY_EXP_SHARE, MENU_ENTRY_EXP_MODE },
     { MENU_ENTRY_SOUND_METHOD, MENU_ENTRY_BGM_VOLUME,
-      MENU_ENTRY_SFX_VOLUME, MENU_ENTRY_CRIES_VOLUME, MENU_ENTRY_GB_SOUNDS },
+      MENU_ENTRY_SFX_VOLUME, MENU_ENTRY_CRIES_VOLUME, MENU_ENTRY_STEP_VOLUME,
+      MENU_ENTRY_GB_SOUNDS },
 };
 
 // Text Speed's carousel slots in display order. The stored option value keeps
@@ -230,6 +267,7 @@ static const u16 sExtraEntryChoiceMsgIds[MENU_ENTRY_6 - MENU_ENTRY_3D_CAMERA][11
     { msg_0045_00076, msg_0045_00020, msg_0045_00021, msg_0045_00022, msg_0045_00023, msg_0045_00024, msg_0045_00025, msg_0045_00026, msg_0045_00027, msg_0045_00028, msg_0045_00029 }, // 0..10
     { msg_0045_00076, msg_0045_00020, msg_0045_00021, msg_0045_00022, msg_0045_00023, msg_0045_00024, msg_0045_00025, msg_0045_00026, msg_0045_00027, msg_0045_00028, msg_0045_00029 }, // 0..10
     { msg_0045_00076, msg_0045_00020, msg_0045_00021, msg_0045_00022, msg_0045_00023, msg_0045_00024, msg_0045_00025, msg_0045_00026, msg_0045_00027, msg_0045_00028, msg_0045_00029 }, // 0..10
+    { msg_0045_00076, msg_0045_00020, msg_0045_00021, msg_0045_00022, msg_0045_00023, msg_0045_00024, msg_0045_00025, msg_0045_00026, msg_0045_00027, msg_0045_00028, msg_0045_00029 }, // Step Effects: 0..10
     { msg_0045_00013, msg_0045_00012 }, // GB Sounds: Off, On
 };
 
@@ -524,9 +562,16 @@ static void OptionsApp_SetupGraphicsData(OptionsApp_Data *data);
 static void OptionsApp_FreeGraphicsDummy(OptionsApp_Data *data);
 static void OptionsApp_SetupWindows(OptionsApp_Data *data);
 static void OptionsApp_FreeWindows(OptionsApp_Data *data);
-static void OptionsApp_PrintTextFrameString(OptionsApp_Data *data, String *frameNumText, BOOL instant);
+static void OptionsApp_PrintSelectionDescription(OptionsApp_Data *data);
+static void OptionsApp_RefreshBand(OptionsApp_Data *data);
+static void OptionsApp_UpdateBandScroll(OptionsApp_Data *data);
+static void OptionsApp_PrintButtonLabels(OptionsApp_Data *data);
+static void OptionsApp_BeginCloseConfirm(OptionsApp_Data *data);
+static void OptionsApp_CancelCloseConfirm(OptionsApp_Data *data);
 static void OptionsApp_SetupInterfaceText(OptionsApp_Data *data);
 static void OptionsApp_LoadMenuEntriesData(OptionsApp_Data *data);
+static void OptionsApp_SnapshotValues(OptionsApp_Data *data);
+static BOOL OptionsApp_HasPendingChanges(const OptionsApp_Data *data);
 static void OptionsApp_UpdateMenuEntry(OptionsApp_Data *data, u16 menuEntryId);
 static BOOL OptionsApp_UpdateMenuEntryCarousel(OptionsApp_Data *data, u32 menuEntryId, OptionsApp_MenuEntry *menuEntry, s32 offset);
 static void OptionsApp_HandleKeyInput(OptionsApp_Data *data, OptionsApp_MenuEntry *menuEntry);
@@ -567,13 +612,20 @@ BOOL OptionsMenu_Init(OverlayManager *manager, int *state) {
     data->options.sfxVolume = Options_GetSfxVolume(args->options);
     data->options.criesVolume = Options_GetCriesVolume(args->options);
     data->options.gbSounds = Options_GetGBSounds(args->options);
+    data->options.stepVolume = Options_GetStepVolume(args->options);
 
     data->menuInputPtr = args->menuInputStateMgr;
+    data->currentMenuEntryId = MENU_ENTRY_NONE;
     data->playerOptionsUnused = args->options;
     data->heapID = HEAP_ID_OPTIONS_APP;
     data->playerOptions = args->options;
     data->menuInputState = MenuInputStateMgr_GetState(data->menuInputPtr);
-    data->frameNumText = String_New(40, data->heapID);
+    data->bandText = String_New(160, data->heapID);
+    data->bandVisible = String_New(160, data->heapID);
+    data->bandScratch = Heap_Alloc(data->heapID, 27 * 4 * 32); // 4bpp, 216x32 px
+    if (data->bandScratch != NULL) {
+        memset(data->bandScratch, 0, 27 * 4 * 32);
+    }
 
     TextFlags_SetCanABSpeedUpPrint(FALSE);
     TextFlags_SetCanTouchSpeedUpPrint(FALSE);
@@ -603,6 +655,7 @@ BOOL OptionsMenu_Exit(OverlayManager *manager, int *state) {
         data->options.bgmVolume = data->menuEntries[MENU_ENTRY_BGM_VOLUME].value;
         data->options.sfxVolume = data->menuEntries[MENU_ENTRY_SFX_VOLUME].value;
         data->options.criesVolume = data->menuEntries[MENU_ENTRY_CRIES_VOLUME].value;
+        data->options.stepVolume = data->menuEntries[MENU_ENTRY_STEP_VOLUME].value;
         data->options.gbSounds = data->menuEntries[MENU_ENTRY_GB_SOUNDS].value;
 
         Options_SetTextSpeed(data->playerOptions, data->options.textSpeed);
@@ -619,17 +672,16 @@ BOOL OptionsMenu_Exit(OverlayManager *manager, int *state) {
         Options_SetBgmVolume(data->playerOptions, data->options.bgmVolume);
         Options_SetSfxVolume(data->playerOptions, data->options.sfxVolume);
         Options_SetCriesVolume(data->playerOptions, data->options.criesVolume);
+        Options_SetStepVolume(data->playerOptions, data->options.stepVolume);
         Options_SetGBSounds(data->playerOptions, data->options.gbSounds);
-        Sound_SetLiveVolumes((s32)data->options.bgmVolume, (s32)data->options.sfxVolume, (s32)data->options.criesVolume);
+        Sound_SetLiveVolumes((s32)data->options.bgmVolume, (s32)data->options.sfxVolume, (s32)data->options.criesVolume, (s32)data->options.stepVolume);
     } else if (data->exitChoice == 2) {
         GF_SndSetMonoFlag(data->options.soundMethod);
         Options_SetTextSpeed(data->playerOptions, data->options.textSpeed);
-        // Quit discards slider moves: push the untouched saved levels back
-        Sound_SetLiveVolumes((s32)Options_GetBgmVolume(data->playerOptions), (s32)Options_GetSfxVolume(data->playerOptions), (s32)Options_GetCriesVolume(data->playerOptions));
+        // Close without saving: push the saved levels back over any live previews
+        Sound_SetLiveVolumes((s32)Options_GetBgmVolume(data->playerOptions), (s32)Options_GetSfxVolume(data->playerOptions), (s32)Options_GetCriesVolume(data->playerOptions), (s32)Options_GetStepVolume(data->playerOptions));
         SoundSys_ApplyGBSounds(Options_GetGBSounds(data->playerOptions));
     }
-
-    String_Delete(data->frameNumText);
 
     TextFlags_SetCanABSpeedUpPrint(TRUE);
     TextFlags_SetCanTouchSpeedUpPrint(TRUE);
@@ -664,6 +716,7 @@ BOOL OptionsMenu_Main(OverlayManager *manager, int *state) {
             break;
         }
         OptionsApp_HandleInput(data);
+        OptionsApp_UpdateBandScroll(data);
         SpriteSystem_DrawSprites(data->spriteGfxHandler);
         return FALSE;
     case 3:
@@ -677,6 +730,18 @@ BOOL OptionsMenu_Main(OverlayManager *manager, int *state) {
     case 4:
         if (TextPrinterCheckActive(data->textPrinter)) {
             RemoveTextPrinter(data->textPrinter);
+        }
+        if (data->bandText != NULL) {
+            String_Delete(data->bandText);
+            data->bandText = NULL;
+        }
+        if (data->bandVisible != NULL) {
+            String_Delete(data->bandVisible);
+            data->bandVisible = NULL;
+        }
+        if (data->bandScratch != NULL) {
+            Heap_Free(data->bandScratch);
+            data->bandScratch = NULL;
         }
         SpriteSystem_DrawSprites(data->spriteGfxHandler);
         if (!IsPaletteFadeFinished()) {
@@ -742,6 +807,7 @@ static BOOL OptionsApp_Setup(OptionsApp_Data *data) {
         OptionsApp_SetupGraphicsData(data);
         data->msgData = NewMsgDataFromNarc(MSGDATA_LOAD_LAZY, NARC_msgdata_msg, NARC_msg_msg_0045_bin, data->heapID);
         OptionsApp_LoadMenuEntriesData(data);
+        OptionsApp_SnapshotValues(data); // baseline for the "changed?" question
         break;
 
     case 2:
@@ -755,7 +821,9 @@ static BOOL OptionsApp_Setup(OptionsApp_Data *data) {
 
         Main_SetVBlankIntrCB((GFIntrCB)OptionsApp_OnVBlank, data);
         data->setupAndFreeState = 0;
-        ToggleBgLayer(GF_BG_LYR_MAIN_0, GF_PLANE_TOGGLE_ON);
+        // The stock code always shows the cursor band when the screen opens;
+        // with nothing selected (MENU_ENTRY_NONE) it must stay hidden.
+        ToggleBgLayer(GF_BG_LYR_MAIN_0, (data->currentMenuEntryId == MENU_ENTRY_NONE) ? GF_PLANE_TOGGLE_OFF : GF_PLANE_TOGGLE_ON);
         return TRUE;
     }
 
@@ -805,7 +873,7 @@ static void OptionsApp_SetupBgConfig(OptionsApp_Data *data) {
     };
     SetBothScreensModesAndDisable(&modes);
 
-    BgTemplate templates[5] = {
+    BgTemplate templates[NELEMS(sOptionsAppBgLayers)] = {
         {
          .x = 0,
          .y = 0,
@@ -878,7 +946,7 @@ static void OptionsApp_SetupBgConfig(OptionsApp_Data *data) {
          },
     };
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < NELEMS(sOptionsAppBgLayers); i++) {
         InitBgFromTemplate(data->bgConfig, sOptionsAppBgLayers[i], &templates[i], GF_BG_TYPE_TEXT);
         BgClearTilemapBufferAndCommit(data->bgConfig, sOptionsAppBgLayers[i]);
     }
@@ -913,7 +981,6 @@ static void OptionsApp_SetupGraphicsData(OptionsApp_Data *data) {
     BgSetPosTextAndCommit(data->bgConfig, GF_BG_LYR_MAIN_1, BG_POS_OP_SET_Y, 1);
     GfGfxLoader_LoadScrnData(NARC_a_0_7_2, 18, data->bgConfig, GF_BG_LYR_MAIN_0, 0, 0, FALSE, data->heapID);
 
-    // The cursor always starts on the first row of the first page.
     BgSetPosTextAndCommit(data->bgConfig, GF_BG_LYR_MAIN_0, BG_POS_OP_SET_Y, sOptionRowBorderYCoords[0]);
 }
 
@@ -921,10 +988,17 @@ static void OptionsApp_FreeGraphicsDummy(OptionsApp_Data *data) {
     // empty, maybe would've been used to free graphics data?
 }
 
+// render_window_internal.h cannot be included alongside render_window.h
+// (redeclared symbols); this is the one helper this file needs from it.
+void BlitPixelRect4Bit(void *src, u16 srcX, u16 srcY, u16 srcWidth, u16 srcHeight, void *dest, u16 destWidth, u16 destHeight, u16 destX, u16 destY, u16 width, u16 height);
+
 static void OptionsApp_SetupWindows(OptionsApp_Data *data) {
     AddWindowParameterized(data->bgConfig, &data->windows.optionsTitle, GF_BG_LYR_MAIN_1, 1, 0, 12, 3, 13, 0xA);
     AddWindowParameterized(data->bgConfig, &data->windows.selectedOption, GF_BG_LYR_MAIN_1, 1, 3, 30, 18, 13, 0x2E);
     AddWindowParameterized(data->bgConfig, &data->windows.quitButton, GF_BG_LYR_MAIN_1, 24, 21, 7, 3, 13, 0x24A);
+    // Exactly the visible band: 4 tiles tall, so band text can never be
+    // drawn on the frame's border rows — the slide happens inside these
+    // pixels (see OptionsApp_UpdateBandScroll).
     AddWindowParameterized(data->bgConfig, &data->windows.frameAndTextSpeedTest, GF_BG_LYR_SUB_1, 2, 19, 27, 4, 12, 0x1);
     AddWindowParameterized(data->bgConfig, &data->windows.confirmButton, GF_BG_LYR_MAIN_1, 15, 21, 7, 3, 13, 0x25F);
     AddWindowParameterized(data->bgConfig, &data->windows.categoryTabs, GF_BG_LYR_MAIN_1, 8, 0, 24, 3, 13, 0x274);
@@ -967,25 +1041,6 @@ static void OptionsApp_FreeWindows(OptionsApp_Data *data) {
     }
 }
 
-static void OptionsApp_PrintTextFrameString(OptionsApp_Data *data, String *frameNumText, BOOL instant) {
-    u32 textFrameDelay = Options_GetTextFrameDelay(data->playerOptions);
-
-    if (TextPrinterCheckActive(data->textPrinter)) {
-        RemoveTextPrinter(data->textPrinter);
-    }
-
-    ReadMsgDataIntoString(data->msgData, msg_0045_00040 + data->menuEntries[MENU_ENTRY_FRAME].value, frameNumText); // WINDOW TYPE XX
-
-    FillWindowPixelBuffer(&data->windows.frameAndTextSpeedTest, 0xFF);
-
-    if (instant) {
-        AddTextPrinterParameterizedWithColor(&data->windows.frameAndTextSpeedTest, 1, frameNumText, 4, 0, TEXT_SPEED_INSTANT, MAKE_TEXT_COLOR(1, 2, 15), NULL);
-    } else {
-        // the sample line types itself at the currently selected text speed
-        data->textPrinter = AddTextPrinterParameterizedWithColor(&data->windows.frameAndTextSpeedTest, 1, frameNumText, 4, 0, textFrameDelay, MAKE_TEXT_COLOR(1, 2, 15), NULL);
-    }
-}
-
 static void OptionsApp_SetupInterfaceText(OptionsApp_Data *data) {
     u16 i;
     String *tmpString = String_New(40, data->heapID);
@@ -993,25 +1048,15 @@ static void OptionsApp_SetupInterfaceText(OptionsApp_Data *data) {
     ReadMsgDataIntoString(data->msgData, msg_0045_00000, tmpString); // Settings
     AddTextPrinterParameterizedWithColor(&data->windows.optionsTitle, 0, tmpString, 0, 6, TEXT_SPEED_INSTANT, MAKE_TEXT_COLOR(15, 2, 0), NULL);
 
-    String_SetEmpty(tmpString);
-    OptionsApp_PrintTextFrameString(data, tmpString, TRUE);
-
     // Setting name labels for the active page's row slots
     OptionsApp_PrintOptionRowLabels(data);
 
-    String_SetEmpty(tmpString);
-    ReadMsgDataIntoString(data->msgData, msg_0045_00008, tmpString); // QUIT
-    AddTextPrinterParameterizedWithColor(&data->windows.quitButton, 0, tmpString, 0, 6, TEXT_SPEED_NOTRANSFER, MAKE_TEXT_COLOR(15, 2, 0), NULL);
-    String_SetEmpty(tmpString);
-    ReadMsgDataIntoString(data->msgData, msg_0045_00007, tmpString); // CONFIRM
-    AddTextPrinterParameterizedWithColor(&data->windows.confirmButton, 0, tmpString, 0, 6, TEXT_SPEED_NOTRANSFER, MAKE_TEXT_COLOR(15, 2, 0), NULL);
-    String_SetEmpty(tmpString);
-    ReadMsgDataIntoString(data->msgData, msg_0045_00077, tmpString); // RESET
-    AddTextPrinterParameterizedWithColor(&data->windows.resetButton, 0, tmpString, 0, 6, TEXT_SPEED_NOTRANSFER, MAKE_TEXT_COLOR(15, 2, 0), NULL);
+    OptionsApp_PrintButtonLabels(data); // Confirm/Close/Reset
 
     for (i = 0; i < MENU_ENTRY_COUNT; i++) {
         OptionsApp_UpdateMenuEntry(data, i);
     }
+    OptionsApp_PrintSelectionDescription(data);
 
     CopyWindowToVram(&data->windows.optionsTitle);
     CopyWindowToVram(&data->windows.selectedOption);
@@ -1061,7 +1106,28 @@ static void OptionsApp_LoadMenuEntriesData(OptionsApp_Data *data) {
     data->menuEntries[MENU_ENTRY_BGM_VOLUME].value = (data->options.bgmVolume < 11) ? data->options.bgmVolume : 10;
     data->menuEntries[MENU_ENTRY_SFX_VOLUME].value = (data->options.sfxVolume < 11) ? data->options.sfxVolume : 10;
     data->menuEntries[MENU_ENTRY_CRIES_VOLUME].value = (data->options.criesVolume < 11) ? data->options.criesVolume : 10;
+    data->menuEntries[MENU_ENTRY_STEP_VOLUME].value = (data->options.stepVolume < 11) ? data->options.stepVolume : 10;
     data->menuEntries[MENU_ENTRY_GB_SOUNDS].value = data->options.gbSounds;
+}
+
+// remember the values the menu opened with (or that Reset just wrote), so
+// leaving can tell "edited and rolled back" from a real pending change;
+// MENU_ENTRY_6 is the button row, no saved state behind it
+static void OptionsApp_SnapshotValues(OptionsApp_Data *data) {
+    u16 i;
+    for (i = 0; i < MENU_ENTRY_6; i++) {
+        data->savedValues[i] = (u8)data->menuEntries[i].value;
+    }
+}
+
+static BOOL OptionsApp_HasPendingChanges(const OptionsApp_Data *data) {
+    u16 i;
+    for (i = 0; i < MENU_ENTRY_6; i++) {
+        if ((u8)data->menuEntries[i].value != data->savedValues[i]) {
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 // Row slot the entry occupies on the active page, or -1 when the entry lives
@@ -1090,6 +1156,237 @@ static void OptionsApp_PrintOptionRowLabels(OptionsApp_Data *data) {
     }
 
     String_Delete(tmpString);
+}
+
+// The help band window is 27x4 tiles: text starts at x=4, keeps 4 px of
+// air, and fills two 16 px lines. Longer descriptions scroll one line at a
+// time (see OptionsApp_UpdateBandScroll).
+#define BAND_TEXT_WIDTH_PX (27 * 8 - 8)
+#define BAND_WINDOW_WIDTH_PX (27 * 8)
+#define BAND_TEXT_HEIGHT_PX 32
+#define BAND_TEXT_LINE_MAX 2   // lines on screen at rest
+#define BAND_SCROLL_PX 16      // one line height, stepped 1 px/frame
+#define BAND_SCROLL_FRAMES 30      // per two-line view, ~0.5 s
+#define BAND_SCROLL_RESET_FRAMES 60 // the last view holds ~1 s before resetting
+
+// The printer only breaks lines at CHAR_LF, and glyphs past the window
+// edge are lost. Greedy word-wrap the decoded String in place (spaces
+// become CHAR_LF) using real glyph widths. Returns the wrapped line count;
+// lines past BAND_TEXT_LINE_MAX are scrolled.
+static u16 OptionsApp_WrapBandText(String *string) {
+    u16 *text = String_cstr(string);
+    u32 lineWidth = 0;
+    u32 lines = 0;
+    s32 wrapAt = -1;
+    u32 lineWidthAtWrap = 0;
+    u32 i = 0;
+
+    while (text[i] != EOS) {
+        u16 ch = text[i];
+        if (ch == CHAR_LF) {
+            lines++;
+            lineWidth = 0;
+            wrapAt = -1;
+            i++;
+            continue;
+        }
+        u32 glyphWidth = FontID_GetGlyphWidth(1, ch);
+        if (lineWidth + glyphWidth > BAND_TEXT_WIDTH_PX) {
+            if (wrapAt >= 0) {
+                text[wrapAt] = CHAR_LF;
+                lineWidth = lineWidth - lineWidthAtWrap + glyphWidth;
+                lines++;
+                wrapAt = -1;
+            } else {
+                lineWidth += glyphWidth; // one word wider than the band: let it clip
+            }
+        } else {
+            lineWidth += glyphWidth;
+        }
+        if (ch == CHAR_SPACE) {
+            wrapAt = (s32)i;
+            lineWidthAtWrap = lineWidth;
+        }
+        i++;
+    }
+    return (u16)(lines + 1);
+}
+
+// Print bandText's BAND_TEXT_LINE_MAX-line slice starting at
+// bandScrollLine. The slice lives in bandVisible because the streaming
+// printer keeps reading it while it types.
+static void OptionsApp_RefreshBand(OptionsApp_Data *data) {
+    const u16 *src = String_cstr(data->bandText);
+    u16 *dst = String_cstr(data->bandVisible);
+    u16 line;
+    u32 out = 0;
+    u32 breaks = 0;
+
+    for (line = 0; line < data->bandScrollLine && *src != EOS; line++) {
+        u16 ch;
+        do {
+            ch = *src++;
+        } while (ch != CHAR_LF && ch != EOS);
+    }
+    while (*src != EOS) {
+        if (*src == CHAR_LF) {
+            if (breaks + 1 >= BAND_TEXT_LINE_MAX) {
+                break; // the next line is beyond the window
+            }
+            breaks++;
+        }
+        dst[out++] = *src++;
+    }
+    dst[out] = EOS;
+
+    if (!data->closeConfirmPending && data->currentMenuEntryId == MENU_ENTRY_TEXT_SPEED
+        && data->bandScrollLine == 0 && !data->bandPreviewTyped) {
+        // Text Speed previews itself: type the text at the selected speed,
+        // but only on the first view of a fresh print — not every scroll.
+        data->bandPreviewTyped = TRUE;
+        data->textPrinter = AddTextPrinterParameterizedWithColor(&data->windows.frameAndTextSpeedTest, 1, data->bandVisible, 4, 0, Options_GetTextFrameDelay(data->playerOptions), MAKE_TEXT_COLOR(1, 2, 15), NULL);
+    } else {
+        AddTextPrinterParameterizedWithColor(&data->windows.frameAndTextSpeedTest, 1, data->bandVisible, 4, 0, TEXT_SPEED_INSTANT, MAKE_TEXT_COLOR(1, 2, 15), NULL);
+        CopyWindowToVram(&data->windows.frameAndTextSpeedTest);
+    }
+}
+
+// Describe the row the cursor rests on. The button row and the fresh-open
+// state (MENU_ENTRY_NONE) clear the band; the close-confirmation prompt
+// shows its own question instead.
+static void OptionsApp_PrintSelectionDescription(OptionsApp_Data *data) {
+    u16 msgId;
+
+    if (TextPrinterCheckActive(data->textPrinter)) {
+        RemoveTextPrinter(data->textPrinter); // stop an in-flight preview first
+    }
+    data->bandScrollFrame = 0;
+
+    FillWindowPixelBuffer(&data->windows.frameAndTextSpeedTest, 0xFF);
+    CopyWindowToVram(&data->windows.frameAndTextSpeedTest);
+    data->bandLineCount = 0;
+    if (data->closeConfirmPending) {
+        msgId = msg_0045_00095; // "Do you want to exit without saving?"
+    } else if (data->currentMenuEntryId == MENU_ENTRY_6 || data->currentMenuEntryId == MENU_ENTRY_NONE) {
+        return;
+    } else {
+        msgId = sOptionEntryDescriptionMsgIds[data->currentMenuEntryId];
+    }
+
+    String_SetEmpty(data->bandText);
+    ReadMsgDataIntoString(data->msgData, msgId, data->bandText);
+    data->bandLineCount = OptionsApp_WrapBandText(data->bandText);
+    data->bandScrollLine = 0;
+    data->bandScrollTimer = BAND_SCROLL_FRAMES;
+    data->bandPreviewTyped = FALSE; // fresh description: the preview may type it
+    OptionsApp_RefreshBand(data);
+}
+
+// Advance the band one line every BAND_SCROLL_FRAMES by snapshotting the
+// window pixels to bandScratch and re-blitting them 1 px higher each frame:
+// the slide stays strictly inside the window, never touching the frame
+// border. The reprint after a slide reuses the carried-over line's pixels,
+// so only the new line appears. The last view resets to the top without
+// sliding; scrolling is paused while a Text Speed preview is typing.
+static void OptionsApp_UpdateBandScroll(OptionsApp_Data *data) {
+    Window *band = &data->windows.frameAndTextSpeedTest;
+
+    if (data->bandScrollFrame != 0) {
+        u16 f = data->bandScrollFrame;
+        // scratch rows f..31 (everything that survived moving up f px) -> rows 0..
+        BlitPixelRect4Bit(data->bandScratch, 0, f, BAND_WINDOW_WIDTH_PX, BAND_TEXT_HEIGHT_PX - f,
+                          band->pixelBuffer, BAND_WINDOW_WIDTH_PX, BAND_TEXT_HEIGHT_PX,
+                          0, 0, BAND_WINDOW_WIDTH_PX, BAND_TEXT_HEIGHT_PX - f);
+        FillWindowPixelRect(band, 0xFF, 0, BAND_TEXT_HEIGHT_PX - f, BAND_WINDOW_WIDTH_PX, f);
+        CopyWindowToVram(band);
+        if (++data->bandScrollFrame > BAND_SCROLL_PX) {
+            data->bandScrollLine++;
+            data->bandScrollFrame = 0;
+            FillWindowPixelBuffer(band, 0xFF);
+            OptionsApp_RefreshBand(data);
+            // the final view holds twice as long before the reset
+            data->bandScrollTimer = (data->bandScrollLine + BAND_TEXT_LINE_MAX >= data->bandLineCount)
+                                        ? BAND_SCROLL_RESET_FRAMES : BAND_SCROLL_FRAMES;
+        }
+        return;
+    }
+    if (data->bandLineCount <= BAND_TEXT_LINE_MAX || TextPrinterCheckActive(data->textPrinter)) {
+        return;
+    }
+    if (data->bandScrollTimer != 0 && --data->bandScrollTimer == 0) {
+        if (data->bandScratch == NULL
+            || data->bandScrollLine + 1 + BAND_TEXT_LINE_MAX > data->bandLineCount) {
+            data->bandScrollLine = 0; // nothing after this view: reset and repeat
+            FillWindowPixelBuffer(band, 0xFF);
+            OptionsApp_RefreshBand(data);
+        } else {
+            BlitPixelRect4Bit(band->pixelBuffer, 0, 0, BAND_WINDOW_WIDTH_PX, BAND_TEXT_HEIGHT_PX,
+                              data->bandScratch, BAND_WINDOW_WIDTH_PX, BAND_TEXT_HEIGHT_PX,
+                              0, 0, BAND_WINDOW_WIDTH_PX, BAND_TEXT_HEIGHT_PX);
+            data->bandScrollFrame = 1;
+        }
+        data->bandScrollTimer = BAND_SCROLL_FRAMES;
+    }
+}
+
+// Confirm/Close/Reset window labels. While the close-confirmation prompt is
+// pending the labels read Yes/No and Reset is hidden (label and sprite).
+static void OptionsApp_PrintButtonLabels(OptionsApp_Data *data) {
+    String *tmpString = String_New(40, data->heapID);
+
+    FillWindowPixelBuffer(&data->windows.quitButton, 0x00);
+    FillWindowPixelBuffer(&data->windows.confirmButton, 0x00);
+    FillWindowPixelBuffer(&data->windows.resetButton, 0x00);
+    String_SetEmpty(tmpString);
+    ReadMsgDataIntoString(data->msgData, data->closeConfirmPending ? msg_0045_00097 : msg_0045_00008, tmpString); // NO / CLOSE
+    AddTextPrinterParameterizedWithColor(&data->windows.quitButton, 0, tmpString, 0, 6, TEXT_SPEED_NOTRANSFER, MAKE_TEXT_COLOR(15, 2, 0), NULL);
+    String_SetEmpty(tmpString);
+    ReadMsgDataIntoString(data->msgData, data->closeConfirmPending ? msg_0045_00096 : msg_0045_00007, tmpString); // YES / CONFIRM
+    AddTextPrinterParameterizedWithColor(&data->windows.confirmButton, 0, tmpString, 0, 6, TEXT_SPEED_NOTRANSFER, MAKE_TEXT_COLOR(15, 2, 0), NULL);
+    if (!data->closeConfirmPending) {
+        ReadMsgDataIntoString(data->msgData, msg_0045_00077, tmpString); // RESET
+        AddTextPrinterParameterizedWithColor(&data->windows.resetButton, 0, tmpString, 0, 6, TEXT_SPEED_NOTRANSFER, MAKE_TEXT_COLOR(15, 2, 0), NULL);
+    }
+    CopyWindowToVram(&data->windows.quitButton);
+    CopyWindowToVram(&data->windows.confirmButton);
+    CopyWindowToVram(&data->windows.resetButton);
+    if (data->sprites[15] != NULL) {
+        Sprite_SetDrawFlag(data->sprites[15], !data->closeConfirmPending);
+    }
+
+    String_Delete(tmpString);
+}
+
+// Leave without saving: the exit path (exitChoice == 2) re-applies the
+// saved values, which with no changes is what is already live.
+// pressedButtonSprite gets the press animation: 7 = Close, 8 = Yes.
+static void OptionsApp_ExitUnsaved(OptionsApp_Data *data, u32 pressedButtonSprite) {
+    MenuInputStateMgr_SetState(data->menuInputPtr, MENU_INPUT_STATE_BUTTONS);
+    PlaySE(SEQ_SE_GS_GEARCANCEL);
+    Sprite_SetAnimCtrlSeq(data->sprites[pressedButtonSprite], 3);
+    data->exitChoice = 2;
+}
+
+// Close or B was pressed: park the cursor on the button row, show the
+// "exit without saving?" prompt, and swap Confirm/Close to Yes/No.
+static void OptionsApp_BeginCloseConfirm(OptionsApp_Data *data) {
+    data->closeConfirmPending = TRUE;
+    if (data->menuEntries[MENU_ENTRY_6].value > 1) {
+        data->menuEntries[MENU_ENTRY_6].value = 1; // walk off Reset before it disappears
+    }
+    data->currentMenuEntryId = MENU_ENTRY_6;
+    OptionsApp_PrintButtonLabels(data);
+    OptionsApp_UpdateSelectionHighlight(data, data->currentMenuEntryId);
+    OptionsApp_PrintSelectionDescription(data);
+    PlaySE(SEQ_SE_DP_SELECT);
+}
+
+// No (B or the No button): restore the labels and the selected row's help.
+static void OptionsApp_CancelCloseConfirm(OptionsApp_Data *data) {
+    data->closeConfirmPending = FALSE;
+    OptionsApp_PrintButtonLabels(data);
+    OptionsApp_PrintSelectionDescription(data);
+    PlaySE(SEQ_SE_GS_GEARCANCEL);
 }
 
 // Category labels, centred in the title band's three tab squares. Same font
@@ -1135,6 +1432,14 @@ static void OptionsApp_MoveSelectionCursor(OptionsApp_Data *data, s32 direction)
     u32 count = sOptionPageRowCounts[data->optionPage] + 1;
     u32 pos;
 
+    if (data->currentMenuEntryId == MENU_ENTRY_NONE) {
+        // Fresh open: Down lands on the page's first row, Up jumps
+        // straight to the button row (like walking up from the first row).
+        data->currentMenuEntryId = (direction < 0) ? MENU_ENTRY_6 : sOptionPageEntries[data->optionPage][0];
+        OptionsApp_UpdateSelectionHighlight(data, data->currentMenuEntryId);
+        OptionsApp_PrintSelectionDescription(data);
+        return;
+    }
     if (data->currentMenuEntryId == MENU_ENTRY_6) {
         pos = count - 1;
     } else {
@@ -1143,6 +1448,7 @@ static void OptionsApp_MoveSelectionCursor(OptionsApp_Data *data, s32 direction)
     pos = (pos + (u32)(direction + (s32)count)) % count;
     data->currentMenuEntryId = (pos + 1 == count) ? MENU_ENTRY_6 : sOptionPageEntries[data->optionPage][pos];
     OptionsApp_UpdateSelectionHighlight(data, data->currentMenuEntryId);
+    OptionsApp_PrintSelectionDescription(data);
 }
 
 static void OptionsApp_SwitchOptionPage(OptionsApp_Data *data, u32 page) {
@@ -1154,8 +1460,11 @@ static void OptionsApp_SwitchOptionPage(OptionsApp_Data *data, u32 page) {
     data->optionPage = page;
 
     // Keep the cursor on its entry when that entry is on the new page,
-    // otherwise drop it onto the new page's first row.
-    if (data->currentMenuEntryId != MENU_ENTRY_6 && OptionsApp_GetEntrySlot(data, data->currentMenuEntryId) < 0) {
+    // otherwise drop it onto the new page's first row. "Nothing selected"
+    // survives the switch.
+    if (data->currentMenuEntryId != MENU_ENTRY_6
+     && data->currentMenuEntryId != MENU_ENTRY_NONE
+     && OptionsApp_GetEntrySlot(data, data->currentMenuEntryId) < 0) {
         data->currentMenuEntryId = sOptionPageEntries[page][0];
     }
 
@@ -1167,11 +1476,14 @@ static void OptionsApp_SwitchOptionPage(OptionsApp_Data *data, u32 page) {
     OptionsApp_UpdateRowArrowVisibility(data);
     OptionsApp_UpdateCategoryTabLabels(data);
     OptionsApp_UpdateSelectionHighlight(data, data->currentMenuEntryId);
+    OptionsApp_PrintSelectionDescription(data);
     PlaySE(SEQ_SE_DP_SELECT);
 }
 
-// Reset button: snap every option back to its Options_Init default and
-// persist immediately (same write path as Confirm), then repaint.
+// Reset button / Y key: snap every option back to its Options_Init default
+// and preview it live, but write nothing to the saved options — like any
+// carousel change it is a pending edit until Confirm, so leaving without
+// saving discards the reset too (and the exit prompt shows for it).
 static void OptionsApp_ResetToDefaults(OptionsApp_Data *data) {
     u16 i;
 
@@ -1189,57 +1501,29 @@ static void OptionsApp_ResetToDefaults(OptionsApp_Data *data) {
     data->menuEntries[MENU_ENTRY_BGM_VOLUME].value = 10;
     data->menuEntries[MENU_ENTRY_SFX_VOLUME].value = 10;
     data->menuEntries[MENU_ENTRY_CRIES_VOLUME].value = 10;
+    data->menuEntries[MENU_ENTRY_STEP_VOLUME].value = 10;
     data->menuEntries[MENU_ENTRY_GB_SOUNDS].value = 0;      // Off (stored default)
 
-    data->options.textSpeed = sTextSpeedChoiceRawValues[data->menuEntries[MENU_ENTRY_TEXT_SPEED].value];
-    data->options.battleScene = data->menuEntries[MENU_ENTRY_BATTLE_SCENE].value;
-    data->options.battleStyle = data->menuEntries[MENU_ENTRY_BATTLE_STYLE].value;
-    data->options.soundMethod = data->menuEntries[MENU_ENTRY_SOUND_METHOD].value;
-    data->options.frame = data->menuEntries[MENU_ENTRY_FRAME].value;
-    data->options.camera3D = data->menuEntries[MENU_ENTRY_3D_CAMERA].value;
-    data->options.autosave = data->menuEntries[MENU_ENTRY_AUTOSAVE].value;
-    data->options.sendToBoxes = data->menuEntries[MENU_ENTRY_SEND_TO_BOXES].value;
-    data->options.giveNicknames = data->menuEntries[MENU_ENTRY_GIVE_NICKNAMES].value;
-    data->options.expShare = data->menuEntries[MENU_ENTRY_EXP_SHARE].value;
-    data->options.expMode = data->menuEntries[MENU_ENTRY_EXP_MODE].value;
-    data->options.bgmVolume = data->menuEntries[MENU_ENTRY_BGM_VOLUME].value;
-    data->options.sfxVolume = data->menuEntries[MENU_ENTRY_SFX_VOLUME].value;
-    data->options.criesVolume = data->menuEntries[MENU_ENTRY_CRIES_VOLUME].value;
-    data->options.gbSounds = data->menuEntries[MENU_ENTRY_GB_SOUNDS].value;
-
-    Options_SetTextSpeed(data->playerOptions, data->options.textSpeed);
-    Options_SetBattleScene(data->playerOptions, data->options.battleScene);
-    Options_SetBattleStyle(data->playerOptions, data->options.battleStyle);
-    Options_SetSoundMethod(data->playerOptions, data->options.soundMethod);
-    Options_SetFrame(data->playerOptions, data->options.frame);
-    Options_SetCamera3D(data->playerOptions, data->options.camera3D);
-    Options_SetAutosave(data->playerOptions, data->options.autosave);
-    Options_SetSendToBoxes(data->playerOptions, data->options.sendToBoxes);
-    Options_SetGiveNicknames(data->playerOptions, data->options.giveNicknames);
-    Options_SetExpShare(data->playerOptions, data->options.expShare);
-    Options_SetExpMode(data->playerOptions, data->options.expMode);
-    Options_SetBgmVolume(data->playerOptions, data->options.bgmVolume);
-    Options_SetSfxVolume(data->playerOptions, data->options.sfxVolume);
-    Options_SetCriesVolume(data->playerOptions, data->options.criesVolume);
-    Options_SetGBSounds(data->playerOptions, data->options.gbSounds);
-
-    // Side effects (text-speed sample retype, mono flag, frame GFX reload)
-    // run through the entries' update path, same as at setup.
+    // Side effects (mono flag, frame GFX reload, ...) run through the
+    // entries' update path, same as at setup; keep the help band on the
+    // selected row.
     for (i = 0; i < MENU_ENTRY_COUNT; i++) {
         OptionsApp_UpdateMenuEntry(data, i);
     }
+    OptionsApp_PrintSelectionDescription(data);
 
     Sprite_SetAnimCtrlSeq(data->sprites[15], 3); // press animation
     PlaySE(SEQ_SE_GS_GEARCANCEL);
 }
 
-// Live-apply all three volume rows from the carousel's current values, so
+// Live-apply all four volume rows from the carousel's current values, so
 // moving one row never reverts the other rows' unsaved previews to their
-// saved levels (each change previews the whole trio).
+// saved levels (each change previews the whole set).
 static void OptionsApp_ApplyLiveVolumes(const OptionsApp_Data *data) {
     Sound_SetLiveVolumes((s32)data->menuEntries[MENU_ENTRY_BGM_VOLUME].value,
                          (s32)data->menuEntries[MENU_ENTRY_SFX_VOLUME].value,
-                         (s32)data->menuEntries[MENU_ENTRY_CRIES_VOLUME].value);
+                         (s32)data->menuEntries[MENU_ENTRY_CRIES_VOLUME].value,
+                         (s32)data->menuEntries[MENU_ENTRY_STEP_VOLUME].value);
 }
 
 static void OptionsApp_UpdateMenuEntry(OptionsApp_Data *data, u16 menuEntryId) {
@@ -1261,12 +1545,13 @@ static void OptionsApp_UpdateMenuEntry(OptionsApp_Data *data, u16 menuEntryId) {
 
     switch (menuEntryId) {
     case MENU_ENTRY_FRAME:
-        OptionsApp_PrintTextFrameString(data, data->frameNumText, TRUE);
         data->reloadFrameGfx = TRUE;
         break;
     case MENU_ENTRY_TEXT_SPEED:
         Options_SetTextSpeed(data->playerOptions, sTextSpeedChoiceRawValues[data->menuEntries[menuEntryId].value]);
-        OptionsApp_PrintTextFrameString(data, data->frameNumText, FALSE);
+        if (data->currentMenuEntryId == MENU_ENTRY_TEXT_SPEED) {
+            OptionsApp_PrintSelectionDescription(data); // retype the band at the new speed
+        }
         break;
     case MENU_ENTRY_SOUND_METHOD:
         GF_SndSetMonoFlag(data->menuEntries[menuEntryId].value);
@@ -1274,12 +1559,13 @@ static void OptionsApp_UpdateMenuEntry(OptionsApp_Data *data, u16 menuEntryId) {
     case MENU_ENTRY_GB_SOUNDS:
         SoundSys_ApplyGBSounds(data->menuEntries[menuEntryId].value);
         break;
-    // All three volume rows preview live: the still-playing BGM, the click
+    // All four volume rows preview live: the still-playing BGM, the click
     // SE that follows this hook, and (from the change call sites, never here
     // at setup/repaint) OptionsApp_PlayCrySample() each show the new levels.
     case MENU_ENTRY_BGM_VOLUME:
     case MENU_ENTRY_SFX_VOLUME:
     case MENU_ENTRY_CRIES_VOLUME:
+    case MENU_ENTRY_STEP_VOLUME:
         OptionsApp_ApplyLiveVolumes(data);
         break;
     }
@@ -1318,13 +1604,18 @@ static void OptionsApp_HandleKeyInput(OptionsApp_Data *data, OptionsApp_MenuEntr
     // L/R cycle the category pages in a loop. The shoulder buttons only show
     // up in newKeysRaw (newKeys is masked to dpad + face buttons).
     // SwitchOptionPage ignores the no-op case and plays its own SE.
-    if (gSystem.newKeysRaw & PAD_BUTTON_R) {
+    if (!data->closeConfirmPending && (gSystem.newKeysRaw & PAD_BUTTON_R)) {
         OptionsApp_SwitchOptionPage(data, (data->optionPage + 1) % NELEMS(sOptionPageRowCounts));
-    } else if (gSystem.newKeysRaw & PAD_BUTTON_L) {
+    } else if (!data->closeConfirmPending && (gSystem.newKeysRaw & PAD_BUTTON_L)) {
         OptionsApp_SwitchOptionPage(data, (data->optionPage + NELEMS(sOptionPageRowCounts) - 1) % NELEMS(sOptionPageRowCounts));
     }
 
-    if (data->currentMenuEntryId != MENU_ENTRY_6) {
+    // Y resets every row to its default, same as the Reset button.
+    if (!data->closeConfirmPending && (gSystem.newKeys & PAD_BUTTON_Y)) {
+        OptionsApp_ResetToDefaults(data);
+    }
+
+    if (data->currentMenuEntryId != MENU_ENTRY_6 && data->currentMenuEntryId != MENU_ENTRY_NONE) {
         BOOL carouselMoved = FALSE;
         if (gSystem.newKeys & PAD_KEY_RIGHT) {
             carouselMoved = OptionsApp_UpdateMenuEntryCarousel(data, data->currentMenuEntryId, menuEntry, 1);
@@ -1338,13 +1629,15 @@ static void OptionsApp_HandleKeyInput(OptionsApp_Data *data, OptionsApp_MenuEntr
                 OptionsApp_PlayCrySample();
             }
         }
-    } else {
+    } else if (data->currentMenuEntryId == MENU_ENTRY_6) {
         // Button-row carousel: on screen left-to-right Reset, Confirm,
-        // Quit; values 2, 1, 0. Left walks left; like the option rows the
-        // carousel does not wrap at the ends.
+        // Close; values 2, 1, 0. Left walks left; like the option rows the
+        // carousel does not wrap at the ends. During the close-confirmation
+        // prompt Reset is hidden, so only Yes(1)/No(0) remain.
+        u32 buttonMax = data->closeConfirmPending ? 1 : 2;
         BOOL buttonMoved = FALSE;
         if (gSystem.newKeys & PAD_KEY_LEFT) {
-            if (data->menuEntries[data->currentMenuEntryId].value < 2) {
+            if (data->menuEntries[data->currentMenuEntryId].value < buttonMax) {
                 data->menuEntries[data->currentMenuEntryId].value++;
                 buttonMoved = TRUE;
             }
@@ -1360,35 +1653,47 @@ static void OptionsApp_HandleKeyInput(OptionsApp_Data *data, OptionsApp_MenuEntr
         }
     }
 
-    if (gSystem.newKeys & PAD_KEY_UP) {
+    // While the close-confirmation prompt is up the answer is Yes/No only
+    // (Left/Right on the button row); the rest of the menu is locked.
+    if (!data->closeConfirmPending && (gSystem.newKeys & PAD_KEY_UP)) {
         OptionsApp_MoveSelectionCursor(data, -1);
         PlaySE(SEQ_SE_DP_SELECT);
-    } else if (gSystem.newKeys & PAD_KEY_DOWN) {
+    } else if (!data->closeConfirmPending && (gSystem.newKeys & PAD_KEY_DOWN)) {
         OptionsApp_MoveSelectionCursor(data, 1);
         PlaySE(SEQ_SE_DP_SELECT);
-    } else if ((gSystem.newKeys & PAD_BUTTON_A) && data->currentMenuEntryId == MENU_ENTRY_6) {
-        if (data->menuEntries[data->currentMenuEntryId].value == 2) {
-            OptionsApp_ResetToDefaults(data);
-        } else if (data->menuEntries[data->currentMenuEntryId].value == 1) {
+    } else if (gSystem.newKeys & PAD_BUTTON_A) {
+        if (data->closeConfirmPending) {
+            if (data->menuEntries[data->currentMenuEntryId].value == 1) { // Yes: leave without saving
+                OptionsApp_ExitUnsaved(data, 8); // press the Yes (Confirm-slot) button
+            } else { // No: back to the normal menu
+                OptionsApp_CancelCloseConfirm(data);
+            }
+        } else if (data->currentMenuEntryId == MENU_ENTRY_6
+                   && data->menuEntries[data->currentMenuEntryId].value == 2) {
+            OptionsApp_ResetToDefaults(data); // A on Reset
+        } else if (data->currentMenuEntryId == MENU_ENTRY_6
+                   && data->menuEntries[data->currentMenuEntryId].value == 0) {
+            if (!OptionsApp_HasPendingChanges(data)) {
+                OptionsApp_ExitUnsaved(data, 7); // Close with nothing changed: press Close, leave at once
+            } else {
+                OptionsApp_BeginCloseConfirm(data); // Close: confirm before discarding
+            }
+        } else {
+            // A is Confirm wherever the cursor stands, not just on the
+            // button row; the exit block commits from the menu values.
             MenuInputStateMgr_SetState(data->menuInputPtr, MENU_INPUT_STATE_BUTTONS);
             PlaySE(SEQ_SE_DP_SAVE);
             Sprite_SetAnimCtrlSeq(data->sprites[8], 3);
             data->exitChoice = 1;
-        } else {
-            MenuInputStateMgr_SetState(data->menuInputPtr, MENU_INPUT_STATE_BUTTONS);
-            PlaySE(SEQ_SE_GS_GEARCANCEL);
-            Sprite_SetAnimCtrlSeq(data->sprites[7], 3);
-            data->exitChoice = 2;
         }
     } else if (gSystem.newKeys & PAD_BUTTON_B) {
-        MenuInputStateMgr_SetState(data->menuInputPtr, MENU_INPUT_STATE_BUTTONS);
-        PlaySE(SEQ_SE_GS_GEARCANCEL);
-        if (data->currentMenuEntryId == MENU_ENTRY_6 && data->menuEntries[data->currentMenuEntryId].value == 0) {
-            Sprite_SetAnimCtrlSeq(data->sprites[7], 3);
+        if (data->closeConfirmPending) {
+            OptionsApp_CancelCloseConfirm(data); // B answers "No"
+        } else if (!OptionsApp_HasPendingChanges(data)) {
+            OptionsApp_ExitUnsaved(data, 7); // B with nothing changed: press Close, leave at once
         } else {
-            Sprite_SetAnimCtrlSeq(data->sprites[7], 2);
+            OptionsApp_BeginCloseConfirm(data); // B asks before discarding
         }
-        data->exitChoice = 2;
     }
 }
 
@@ -1400,26 +1705,39 @@ static void OptionsApp_HandleInput(OptionsApp_Data *data) {
             break;
 
         case 15: // General tab
-            OptionsApp_SwitchOptionPage(data, 0);
+            if (!data->closeConfirmPending) {
+                OptionsApp_SwitchOptionPage(data, 0);
+            }
             break;
 
         case 16: // Battle tab
-            OptionsApp_SwitchOptionPage(data, 1);
+            if (!data->closeConfirmPending) {
+                OptionsApp_SwitchOptionPage(data, 1);
+            }
             break;
 
         case 17: // Audio tab
-            OptionsApp_SwitchOptionPage(data, 2);
+            if (!data->closeConfirmPending) {
+                OptionsApp_SwitchOptionPage(data, 2);
+            }
             break;
 
         case 18: // Reset button
-            OptionsApp_ResetToDefaults(data);
+            if (!data->closeConfirmPending) {
+                OptionsApp_ResetToDefaults(data);
+            }
             break;
 
-        case 13: // Confirm button
+        case 13: // Confirm button; during the prompt it is "Yes"
             data->currentMenuEntryId = MENU_ENTRY_6;
             OptionsApp_HideBorderOnConfirmRow(data);
-            data->exitChoice = 1;
-            PlaySE(SEQ_SE_DP_SAVE);
+            if (data->closeConfirmPending) {
+                data->exitChoice = 2; // Yes: leave without saving
+                PlaySE(SEQ_SE_GS_GEARCANCEL);
+            } else {
+                data->exitChoice = 1;
+                PlaySE(SEQ_SE_DP_SAVE);
+            }
             data->menuInputState = 1;
             MenuInputStateMgr_SetState(data->menuInputPtr, MENU_INPUT_STATE_TOUCH);
             data->menuEntries[data->currentMenuEntryId].value = 1;
@@ -1427,16 +1745,21 @@ static void OptionsApp_HandleInput(OptionsApp_Data *data) {
             Sprite_SetAnimCtrlSeq(data->sprites[8], 3);
             break;
 
-        case 14: // Quit button
-            data->currentMenuEntryId = MENU_ENTRY_6;
-            OptionsApp_HideBorderOnConfirmRow(data);
-            data->exitChoice = 2;
-            PlaySE(SEQ_SE_GS_GEARCANCEL);
-            data->menuInputState = 1;
-            MenuInputStateMgr_SetState(data->menuInputPtr, MENU_INPUT_STATE_TOUCH);
-            data->menuEntries[data->currentMenuEntryId].value = 0;
-            OptionsApp_UpdateSelectionHighlight(data, data->currentMenuEntryId);
-            Sprite_SetAnimCtrlSeq(data->sprites[7], 3);
+        case 14: // Close button; during the prompt it is "No"
+            if (data->closeConfirmPending) {
+                OptionsApp_CancelCloseConfirm(data); // No: stay in the menu
+                break;
+            }
+            if (!OptionsApp_HasPendingChanges(data)) {
+                // nothing changed: leave without the prompt, pressing Close
+                data->exitChoice = 2;
+                PlaySE(SEQ_SE_GS_GEARCANCEL);
+                data->menuInputState = 1;
+                MenuInputStateMgr_SetState(data->menuInputPtr, MENU_INPUT_STATE_TOUCH);
+                Sprite_SetAnimCtrlSeq(data->sprites[7], 3);
+                break;
+            }
+            OptionsApp_BeginCloseConfirm(data); // asks "exit without saving?"
             break;
 
         default: {
@@ -1465,14 +1788,21 @@ static void OptionsApp_HandleInput(OptionsApp_Data *data) {
         }
     } else if (gSystem.newKeys != 0 || gSystem.newKeysRaw != 0) {
         // newKeysRaw additionally covers L/R; unused keys fall through.
-        OptionsApp_HandleKeyInput(data, &data->menuEntries[data->currentMenuEntryId]);
+        // Nothing selected means no entry to hand over; HandleKeyInput
+        // only dereferences it for carousels, which its guards skip then.
+        OptionsApp_HandleKeyInput(data, (data->currentMenuEntryId == MENU_ENTRY_NONE) ? NULL : &data->menuEntries[data->currentMenuEntryId]);
     }
 }
 
 static void OptionsApp_UpdateSelectionHighlight(OptionsApp_Data *data, u32 menuEntryId) {
-    if (menuEntryId == MENU_ENTRY_6) {
+    if (menuEntryId == MENU_ENTRY_NONE) {
+        Sprite_SetAnimCtrlSeq(data->sprites[7], 0);
+        Sprite_SetAnimCtrlSeq(data->sprites[8], 0);
+        Sprite_SetAnimCtrlSeq(data->sprites[15], 0);
         ToggleBgLayer(GF_BG_LYR_MAIN_0, GF_PLANE_TOGGLE_OFF);
-        if (data->menuEntries[menuEntryId].value == 0) {  // Quit
+    } else if (menuEntryId == MENU_ENTRY_6) {
+        ToggleBgLayer(GF_BG_LYR_MAIN_0, GF_PLANE_TOGGLE_OFF);
+        if (data->menuEntries[menuEntryId].value == 0) {  // Close
             Sprite_SetAnimCtrlSeq(data->sprites[7], 1);
             Sprite_SetAnimCtrlSeq(data->sprites[8], 0);
             Sprite_SetAnimCtrlSeq(data->sprites[15], 0);

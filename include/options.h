@@ -23,7 +23,10 @@ typedef struct Options {
     // Unlike the On/Off flags above, gbSounds stores 0 = Off: its carousel
     // choice order is Off first, On second (options_app.c).
     u16 gbSounds : 1;
-    u16 dummy2 : 9;
+    // Fourth volume slider: footsteps and wall-bump SEs, a group split out
+    // of sound effects by sequence id (lib/NitroSystem/src/snd_player.c).
+    u16 stepVolume : 4;
+    u16 dummy2 : 5;
     u16 bgmVolume : 4;
     u16 sfxVolume : 4;
     u16 criesVolume : 4;
@@ -31,7 +34,7 @@ typedef struct Options {
     u16 dummy4 : 16; // pad to 8 bytes; Options_Copy copies via MI_CpuCopy8
 } Options; // size: 0x8
 
-#define OPTIONS_VOLUME_DEFAULT 10 // 0 = mute, 10 = stock volume, all three sliders
+#define OPTIONS_VOLUME_DEFAULT 10 // 0 = mute, 10 = stock volume, all four sliders
 #define OPTIONS_VOLUME_MAX 10     // carousel top value
 
 Options *Options_New(enum HeapID heapID);
@@ -71,5 +74,7 @@ u32 Options_GetSfxVolume(Options *options);
 void Options_SetSfxVolume(Options *options, u32 value);
 u32 Options_GetCriesVolume(Options *options);
 void Options_SetCriesVolume(Options *options, u32 value);
+u32 Options_GetStepVolume(Options *options);
+void Options_SetStepVolume(Options *options, u32 value);
 
 #endif // POKEHEARTGOLD_OPTIONS_H

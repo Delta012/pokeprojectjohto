@@ -10,6 +10,7 @@ typedef struct NNSSndHandle {
 #define NNS_SND_GROUP_MUSIC 0
 #define NNS_SND_GROUP_SOUND 1
 #define NNS_SND_GROUP_CRY   2
+#define NNS_SND_GROUP_STEP  3 // footsteps and wall bumps (pokeprojectjohto)
 
 void NNS_SndHandleInit(NNSSndHandle *handle);
 void NNS_SndHandleReleaseSeq(NNSSndHandle *handle);

@@ -87,6 +87,7 @@ void InitSoundData(SOUND_CHATOT *chatot, Options *options) {
     work->heap = NNS_SndHeapCreate(work->heap_buf, sizeof(work->heap_buf));
     NNS_SndArcInit(&work->arc, "data/sound/gs_sound_data.sdat", work->heap, FALSE);
     NNS_SndArcPlayerSetup(work->heap);
+    Sound_InitVolumeGroups(); // title/new-game audio already rides the boosted mix
     SndRadio_Init(&work->heap);
     GF_SndHandleInitAll(work);
     sSndHeapFreeSize = NNS_SndHeapGetSize(work->heap);

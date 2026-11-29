@@ -25,7 +25,8 @@ void GF_SndHandleMoveVolume(int, int, int);
 void Sound_SetMasterVolume(int volume);
 
 // options-screen volume sliders (0-10): live apply from the UI, and from saved storage
-void Sound_SetLiveVolumes(s32 musicVolume, s32 sfxVolume, s32 criesVolume);
+void Sound_SetLiveVolumes(s32 musicVolume, s32 sfxVolume, s32 criesVolume, s32 stepVolume);
+void Sound_InitVolumeGroups(void);
 void Sound_ApplyOptionVolumes(SaveData *saveData);
 void Sound_ApplyOptionGBSounds(SaveData *saveData);
 void Sound_ResetFieldBGMStopOnce(void);

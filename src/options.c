@@ -35,6 +35,7 @@ void Options_Init(Options *options) {
     options->bgmVolume = OPTIONS_VOLUME_DEFAULT;   // 0-10
     options->sfxVolume = OPTIONS_VOLUME_DEFAULT;
     options->criesVolume = OPTIONS_VOLUME_DEFAULT;
+    options->stepVolume = OPTIONS_VOLUME_DEFAULT;
 }
 
 void Options_SetButtonModeOnMain(SaveData *saveData, u32 buttonMode) {
@@ -196,4 +197,12 @@ u32 Options_GetCriesVolume(Options *options) {
 
 void Options_SetCriesVolume(Options *options, u32 value) {
     options->criesVolume = value;
+}
+
+u32 Options_GetStepVolume(Options *options) {
+    return options->stepVolume;
+}
+
+void Options_SetStepVolume(Options *options, u32 value) {
+    options->stepVolume = value;
 }

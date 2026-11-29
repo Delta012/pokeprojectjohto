@@ -957,8 +957,15 @@ static const s16 sOptionsVolumeDecibels[OPTIONS_VOLUME_MAX + 1] = { -4096, -200,
 static const u32 sOptionsVolumePercent[OPTIONS_VOLUME_MAX + 1] = { 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 };
 static u32 sCriesVolumeLevel = OPTIONS_VOLUME_DEFAULT; // current Cries slider level (wave-out scaling)
 
+// the stock mix is on the quiet side; ride the volume groups ~1.2 dB
+// (a linear +15%) hotter than their sliders, so level 10 lands above the
+// stock level and lower steps still fade down from there
+#define OPTIONS_GROUP_BOOST_DECIBELS 121
+// same +15% in the linear gain domain, for paths that bypass player volumes
+#define OPTIONS_GROUP_BOOST_PERCENT 115
+
 // pushes slider levels straight to the engine, no storage write (options-screen feedback)
-void Sound_SetLiveVolumes(s32 musicVolume, s32 sfxVolume, s32 criesVolume) {
+void Sound_SetLiveVolumes(s32 musicVolume, s32 sfxVolume, s32 criesVolume, s32 stepVolume) {
     // clamp here, once: a corrupt save bitfield (4 bits) must never index the tables out of range
     if (musicVolume < 0) {
         musicVolume = 0;
@@ -975,16 +982,33 @@ void Sound_SetLiveVolumes(s32 musicVolume, s32 sfxVolume, s32 criesVolume) {
     } else if (criesVolume > OPTIONS_VOLUME_MAX) {
         criesVolume = OPTIONS_VOLUME_MAX;
     }
-    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_MUSIC, sOptionsVolumeDecibels[musicVolume]);
-    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_SOUND, sOptionsVolumeDecibels[sfxVolume]);
-    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_CRY, sOptionsVolumeDecibels[criesVolume]);
+    if (stepVolume < 0) {
+        stepVolume = 0;
+    } else if (stepVolume > OPTIONS_VOLUME_MAX) {
+        stepVolume = OPTIONS_VOLUME_MAX;
+    }
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_MUSIC, (s16)(sOptionsVolumeDecibels[musicVolume] + OPTIONS_GROUP_BOOST_DECIBELS));
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_SOUND, (s16)(sOptionsVolumeDecibels[sfxVolume] + OPTIONS_GROUP_BOOST_DECIBELS));
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_CRY, (s16)(sOptionsVolumeDecibels[criesVolume] + OPTIONS_GROUP_BOOST_DECIBELS));
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_STEP, (s16)(sOptionsVolumeDecibels[stepVolume] + OPTIONS_GROUP_BOOST_DECIBELS));
     sCriesVolumeLevel = (u32)criesVolume;
 }
 
 // reads the saved options and applies them (boot, continue, options exit)
 void Sound_ApplyOptionVolumes(SaveData *saveData) {
     Options *options = Save_PlayerData_GetOptionsAddr(saveData);
-    Sound_SetLiveVolumes((s32)Options_GetBgmVolume(options), (s32)Options_GetSfxVolume(options), (s32)Options_GetCriesVolume(options));
+    Sound_SetLiveVolumes((s32)Options_GetBgmVolume(options), (s32)Options_GetSfxVolume(options), (s32)Options_GetCriesVolume(options), (s32)Options_GetStepVolume(options));
+}
+
+// sound engine boot, before the title screen makes any sound: saved options
+// are not loaded yet, so park every group at the default slider plus the mix
+// boost; the Continue path and the options screen overwrite these afterwards
+void Sound_InitVolumeGroups(void) {
+    sCriesVolumeLevel = OPTIONS_VOLUME_DEFAULT;
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_MUSIC, OPTIONS_GROUP_BOOST_DECIBELS);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_SOUND, OPTIONS_GROUP_BOOST_DECIBELS);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_CRY, OPTIONS_GROUP_BOOST_DECIBELS);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_STEP, OPTIONS_GROUP_BOOST_DECIBELS);
 }
 
 // saved GB Sounds bit takes effect before any in-game audio plays
@@ -993,9 +1017,9 @@ void Sound_ApplyOptionGBSounds(SaveData *saveData) {
 }
 
 // wave-out (Chatot recorded cries, reversed cries) bypasses player volumes:
-// scale the linear gain byte; percent 100/0 are exact identities
+// scale the linear gain byte, including the group boost — percent 0 stays exact
 static u32 Sound_ScaleWaveVolumeForCries(u32 volume) {
-    return volume * sOptionsVolumePercent[sCriesVolumeLevel] / 100;
+    return volume * sOptionsVolumePercent[sCriesVolumeLevel] * OPTIONS_GROUP_BOOST_PERCENT / 10000;
 }
 
 s8 *Sound_GetChatotBuffer(void) {
