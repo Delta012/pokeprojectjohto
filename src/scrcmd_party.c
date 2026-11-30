@@ -9,6 +9,7 @@
 #include "poke_overlay.h"
 #include "pokedex.h"
 #include "ribbon.h"
+#include "save.h"
 #include "save_arrays.h"
 #include "scrcmd.h"
 #include "script_pokemon_util.h"
@@ -30,6 +31,9 @@ BOOL ScrCmd_GiveMon(ScriptContext *ctx) {
 
     Party *party = SaveArray_Party_Get(fieldSystem->saveData);
     *retPtr = GiveMon(HEAP_ID_FIELD2, fieldSystem->saveData, species, level, form, ability, heldItem, map, 24);
+    if (*retPtr) {
+        Save_RequestAutosave(fieldSystem->saveData); // gift Pokémon: checkpoint after the event
+    }
 
     return FALSE;
 }
@@ -93,6 +97,7 @@ BOOL ScrCmd_GiveEgg(ScriptContext *ctx) {
         SetEggStats(mon, species, 1, profile, 3, val);
         Party_AddMon(party, mon);
         Heap_Free(mon);
+        Save_RequestAutosave(fieldSystem->saveData); // egg (Mystery Egg etc.): checkpoint after the event
     }
 
     return FALSE;

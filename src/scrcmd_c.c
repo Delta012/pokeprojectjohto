@@ -3483,6 +3483,7 @@ BOOL ScrCmd_GetNPCTradeUnusedFlag(ScriptContext *ctx) {
 BOOL ScrCmd_NPCTradeExec(ScriptContext *ctx) {
     NPCTradeAppData **p_tradeWork = FieldSysGetAttrAddr(ctx->fieldSystem, SCRIPTENV_MISC_DATA_PTR);
     u16 arg = ScriptGetVar(ctx);
+    Save_RequestAutosave(ctx->fieldSystem->saveData); // in-game trade committed: save after the trade scene
     CallTask_NPCTrade(ctx->taskman, *p_tradeWork, arg, HEAP_ID_FIELD2);
     return TRUE;
 }

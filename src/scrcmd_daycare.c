@@ -1,6 +1,7 @@
 #include "bag.h"
 #include "field_system.h"
 #include "get_egg.h"
+#include "save.h"
 #include "map_object.h"
 #include "party.h"
 #include "player_data.h"
@@ -49,6 +50,7 @@ BOOL ScrCmd_GiveDaycareEgg(ScriptContext *ctx) {
     PlayerProfile *profile = Save_PlayerData_GetProfile(saveData);
 
     GiveEggToPlayer(daycare, party, profile);
+    Save_RequestAutosave(saveData); // day-care egg pickup: checkpoint after the handover
 
     return 0;
 }
