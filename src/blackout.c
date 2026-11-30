@@ -9,6 +9,7 @@
 #include "font.h"
 #include "gf_gfx_loader.h"
 #include "render_window.h"
+#include "save.h"
 #include "save_local_field_data.h"
 #include "scrcmd.h"
 #include "screen_fade.h"
@@ -202,6 +203,9 @@ BOOL Task_Blackout(TaskManager *taskManager) {
         CallTask_ChangeMap(taskManager, &deathWarp);
         FieldSystem_ClearFollowingTrainer(fieldSystem);
         HealParty(SaveArray_Party_Get(fieldSystem->saveData));
+        // Every blackout path (wild loss, scripted whiteout, OverworldWhiteOut)
+        // passes here; the save lands once the wake-up script ends.
+        Save_RequestAutosave(fieldSystem->saveData);
         (*state)++;
         break;
     case STATE_BLACKOUT_TASK_SOUND_FADE:

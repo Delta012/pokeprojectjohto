@@ -10,8 +10,13 @@
 #include "save_misc_data.h"
 #include "system.h"
 #include "friend_roster.h"
+#include "options.h"
+#include "player_data.h"
+#include "save_vars_flags.h"
+#include "sys_flags.h"
 
 static BOOL saveWritten;
+static BOOL sAutosaveRequested; // RAM-only latch: a pending save must not survive reboot
 static SaveData *sSaveDataPtr;
 
 // Write decisions come from RAM: each mirror page (256 B) keeps a digest of the bytes it is
@@ -312,6 +317,41 @@ static void Save_SetExtraChunksExist(SaveData *saveData) {
 
 BOOL Save_FileDoesNotBelongToPlayer(SaveData *saveData) {
     return Save_IsNewGame(saveData) != 0 && Save_FileExists(saveData) != 0;
+}
+
+// Autosave only once the session is bound to the card's save file: while
+// isNewGame is set, SaveGameNormal clobbers the old file's footers first.
+static BOOL Save_SessionIsBoundToSaveFile(SaveData *saveData) {
+    return saveData->isNewGame == FALSE;
+}
+
+// Battle/heal/key-item triggers latch a request instead of writing flash; the
+// field system saves later, once the player can move. Save-forbidden sessions
+// drop the request; repeated requests are one save.
+void Save_RequestAutosave(SaveData *saveData) {
+    SaveVarsFlags *vars;
+
+    if (Options_GetAutosave(Save_PlayerData_GetOptionsAddr(saveData)) != 0) {
+        return; // Autosave is Off (the stored bit means 0 = On)
+    }
+    if (!Save_SessionIsBoundToSaveFile(saveData)) {
+        return;
+    }
+    vars = Save_VarsFlags_Get(saveData);
+    if (Save_VarsFlags_CheckSafariSysFlag(vars) || Save_VarsFlags_CheckBugContestFlag(vars) || Save_VarsFlags_CheckPalParkSysFlag(vars)) {
+        return; // vanilla forbids saving here, so no autosave either
+    }
+    sAutosaveRequested = TRUE;
+}
+
+// Re-checked at run time: toggling Autosave Off, or a session that is still
+// unbound, discards a pending request.
+BOOL Save_AutosaveIsRequested(SaveData *saveData) {
+    return sAutosaveRequested && Options_GetAutosave(Save_PlayerData_GetOptionsAddr(saveData)) == 0 && Save_SessionIsBoundToSaveFile(saveData);
+}
+
+void Save_ClearAutosaveRequest(void) {
+    sAutosaveRequested = FALSE;
 }
 
 BOOL Save_NumModifiedPCBoxesIsMany(SaveData *saveData) {

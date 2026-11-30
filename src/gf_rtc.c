@@ -98,9 +98,16 @@ static void GF_GameClock_UpdateOnFrame(void) {
     // Timer3 counts hardware time even while the game lags, and stops when the CPU halts (sleep/off)
     elapsedSecs = Timer3TicksToSeconds(GetTimer3Ticks() - sGameClockStartTicks);
     if (elapsedSecs > sGameClockConsumedSecs) {
-        // 12 in-game seconds per real second: one in-game day (86400 in-game s) passes in 120 real min
-        sGameClockSys->game_clock_seconds += (u32)GAME_CLOCK_SECONDS_PER_REAL_SECOND * (elapsedSecs - sGameClockConsumedSecs);
-        sGameClockConsumedSecs = elapsedSecs;
+        // A legit frame never spans > a few real seconds; a huge delta means the
+        // tick source hiccuped - resync and drop it instead of teleporting the clock.
+        u64 delta = elapsedSecs - sGameClockConsumedSecs;
+        if (delta > 300) {
+            sGameClockConsumedSecs = elapsedSecs;
+        } else {
+            // 12 in-game seconds per real second: one in-game day (86400 in-game s) passes in 120 real min
+            sGameClockSys->game_clock_seconds += (u32)GAME_CLOCK_SECONDS_PER_REAL_SECOND * delta;
+            sGameClockConsumedSecs = elapsedSecs;
+        }
     }
     // The in-game clock drives the time-of-day: decode the counter into the work cache every frame.
     // In-game seconds land on multiples of 12 except the 10:00 seed.

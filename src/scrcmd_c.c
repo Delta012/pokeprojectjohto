@@ -58,6 +58,7 @@
 #include "render_text.h"
 #include "render_window.h"
 #include "safari_zone.h"
+#include "save.h"
 #include "save_arrays.h"
 #include "save_follow_mon.h"
 #include "save_link_ruleset.h"
@@ -2932,6 +2933,10 @@ BOOL ScrCmd_GetPlayerGender(ScriptContext *ctx) {
 BOOL ScrCmd_HealParty(ScriptContext *ctx) {
     FieldSystem *fieldSystem = TaskManager_GetFieldSystem(ctx->taskman); // ???
     HealParty(SaveArray_Party_Get(fieldSystem->saveData));
+    // Single choke for every Pokémon Center nurse and the mom wake-up heal.
+    // Latches an autosave, which lands when the healing script ends and control
+    // returns. Direct HealParty callers (Frontier setup) never pass here.
+    Save_RequestAutosave(fieldSystem->saveData);
     return FALSE;
 }
 

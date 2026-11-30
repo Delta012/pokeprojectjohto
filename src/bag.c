@@ -157,6 +157,11 @@ BOOL Bag_AddItem(Bag *bag, u16 itemId, u16 quantity, enum HeapID heapID) {
     if (pocket_id == POCKET_TMHMS || pocket_id == POCKET_BERRIES) {
         SortPocket(slot, count);
     }
+    // A key item entered this pocket by any means (script gift, pickup, gift,
+    // PC withdraw): latch an autosave. Failed adds never reach this point.
+    if (pocket_id == POCKET_KEY_ITEMS) {
+        Save_RequestAutosave(SaveData_Get());
+    }
     return TRUE;
 }
 

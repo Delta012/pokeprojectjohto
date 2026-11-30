@@ -22,6 +22,7 @@
 #include "overlay_02.h"
 #include "overlay_03.h"
 #include "pokedex_util.h"
+#include "save.h"
 #include "save_arrays.h"
 #include "save_local_field_data.h"
 #include "sound.h"
@@ -71,6 +72,11 @@ static BOOL Task_StartBattle(TaskManager *taskManager) {
         break;
     case 1:
         if (!FieldSystem_ApplicationIsRunning(fieldSystem)) {
+            // Field battle ended (win, lose, catch, fled): latch an autosave;
+            // it writes once post-battle dialogue ends. Link/special own state.
+            if (!(battleSetup->battleType & (BATTLE_TYPE_LINK | BATTLE_TYPE_SAFARI | BATTLE_TYPE_BUG_CONTEST | BATTLE_TYPE_PAL_PARK | BATTLE_TYPE_TUTORIAL | BATTLE_TYPE_DEBUG))) {
+                Save_RequestAutosave(fieldSystem->saveData);
+            }
             return TRUE;
         }
         break;

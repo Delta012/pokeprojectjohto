@@ -24,6 +24,11 @@
 #include "player_avatar_movement.h"
 #include "pokedex_resume_state.h"
 #include "gear_phone_ring_manager.h"
+#include "frontier_field_support.h"
+#include "overlay_01.h"
+#include "save_vars_flags.h"
+#include "sound_playback.h"
+#include "sys_flags.h"
 
 FS_EXTERN_OVERLAY(intro_title);
 FS_EXTERN_OVERLAY(OVY_124);
@@ -51,6 +56,7 @@ typedef struct FieldSystemInitWork {
 } FieldSystemInitWork;
 
 static BOOL FieldSystem_Main(FieldSystem *fieldSystem);
+static void FieldSystem_AutosaveTick(FieldSystem *fieldSystem);
 
 BOOL Field_Continue_AppInit(OverlayManager *man, int *unused) {
     FieldSystemInitWork *args = OverlayManager_GetArgs(man);
@@ -197,6 +203,7 @@ static BOOL FieldSystem_Main(FieldSystem *fieldSystem) {
     if (fieldSystem->processManager->isDone && !fieldSystem->taskman && !fieldSystem->processManager->parent && !fieldSystem->processManager->child) {
         return TRUE;
     }
+    FieldSystem_AutosaveTick(fieldSystem);
     return FALSE;
 }
 
@@ -320,4 +327,49 @@ void Task_AntipiracyRandom() {
 
 void Field_ForceEnvironmentSoundRecheck() {
     sFieldSysPtr->environmentSoundState = ENVIRONMENT_SOUND_NONE_UNK2;
+}
+
+// Deferred autosave: runs a save latched earlier by a battle/heal/key-item
+// trigger with the game's own atomic SaveGameNormal (what the story's scripted
+// autosaves use): one instant, page-diffed frame, no racing writers. It waits
+// until the player can move, so scripted events - battles with end dialogue,
+// the Mystery Egg sequence, heals - always checkpoint whole. The jingle plays
+// as control returns. (Frame-sliced async pumping was tried and destabilized
+// the engine; the sync write is the shipped design.)
+static void FieldSystem_AutosaveTick(FieldSystem *fieldSystem) {
+    SaveData *saveData = fieldSystem->saveData;
+    SaveVarsFlags *vars;
+
+    if (!Save_AutosaveIsRequested(saveData)) {
+        return;
+    }
+    vars = Save_VarsFlags_Get(saveData);
+    if (Save_VarsFlags_CheckSafariSysFlag(vars) || Save_VarsFlags_CheckBugContestFlag(vars) || Save_VarsFlags_CheckPalParkSysFlag(vars)) {
+        return; // vanilla disables saving in these sessions; the latch stays pending
+    }
+    if (saveData->asyncWriteMan.waitingAsync) {
+        return; // never race an async writer
+    }
+    if (fieldSystem->startMenuState != 0) {
+        return; // start menu open or building
+    }
+    if (fieldSystem->touchSaveTask != NULL) {
+        return; // never double-save with the manual save app
+    }
+    if (fieldSystem->mapLoadType != MAP_LOAD_TYPE_OVERWORLD && fieldSystem->mapLoadType != MAP_LOAD_TYPE_BATTLE_TOWER) {
+        return; // Safari/Union/Colosseum sessions can't save; Battle Tower can (vanilla start menu allows it)
+    }
+    if (FieldSystem_MapIsBattleTowerMultiPartnerSelectRoom(fieldSystem) == TRUE) {
+        return; // vanilla disables saving in the partner-select room
+    }
+
+    if (!FieldSystem_IsPlayerMovementAllowed(fieldSystem)) {
+        return; // mid-script/pause/app: wait until the player can move
+    }
+
+    // One shot before the write: a failed save must never loop; the next trigger retries.
+    Save_ClearAutosaveRequest();
+    if (Field_SaveGameNormal(fieldSystem) == TRUE) {
+        PlaySE(SEQ_SE_DP_SAVE); // the vanilla save jingle; no text, no menu, no input consumed
+    }
 }
