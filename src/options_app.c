@@ -258,11 +258,11 @@ static const u8 sTextSpeedRawToChoice[6] = { 1, 2, 3, 0, 4, 5 };
 // entry). Stock rows are reused where possible: On/Off, Exp Mode's
 // "Normal", volumes' "1".."10"; the new rows supply "Deferred" and "0".
 static const u16 sExtraEntryChoiceMsgIds[MENU_ENTRY_6 - MENU_ENTRY_3D_CAMERA][11] = {
-    { msg_0045_00012, msg_0045_00013 }, // 3D Camera: On, Off
-    { msg_0045_00012, msg_0045_00013 }, // Autosave: On, Off
-    { msg_0045_00012, msg_0045_00013 }, // Send to Boxes: On, Off
-    { msg_0045_00012, msg_0045_00013 }, // Give Nicknames: On, Off
-    { msg_0045_00012, msg_0045_00013 }, // Exp Share: On, Off
+    { msg_0045_00013, msg_0045_00012 }, // 3D Camera: Off, On
+    { msg_0045_00013, msg_0045_00012 }, // Autosave: Off, On
+    { msg_0045_00013, msg_0045_00012 }, // Send to Boxes: Off, On
+    { msg_0045_00013, msg_0045_00012 }, // Give Nicknames: Off, On
+    { msg_0045_00013, msg_0045_00012 }, // Exp Share: Off, On
     { msg_0045_00018, msg_0045_00075 }, // Exp Mode: Normal, Deferred
     { msg_0045_00076, msg_0045_00020, msg_0045_00021, msg_0045_00022, msg_0045_00023, msg_0045_00024, msg_0045_00025, msg_0045_00026, msg_0045_00027, msg_0045_00028, msg_0045_00029 }, // 0..10
     { msg_0045_00076, msg_0045_00020, msg_0045_00021, msg_0045_00022, msg_0045_00023, msg_0045_00024, msg_0045_00025, msg_0045_00026, msg_0045_00027, msg_0045_00028, msg_0045_00029 }, // 0..10
@@ -641,16 +641,16 @@ BOOL OptionsMenu_Exit(OverlayManager *manager, int *state) {
 
     if (data->exitChoice == 1) {
         data->options.textSpeed = sTextSpeedChoiceRawValues[data->menuEntries[MENU_ENTRY_TEXT_SPEED].value];
-        data->options.battleScene = data->menuEntries[MENU_ENTRY_BATTLE_SCENE].value;
+        data->options.battleScene = data->menuEntries[MENU_ENTRY_BATTLE_SCENE].value ^ 1;
         data->options.battleStyle = data->menuEntries[MENU_ENTRY_BATTLE_STYLE].value;
-        data->options.soundMethod = data->menuEntries[MENU_ENTRY_SOUND_METHOD].value;
+        data->options.soundMethod = data->menuEntries[MENU_ENTRY_SOUND_METHOD].value ^ 1;
         data->options.frame = data->menuEntries[MENU_ENTRY_FRAME].value;
 
-        data->options.camera3D = data->menuEntries[MENU_ENTRY_3D_CAMERA].value;
-        data->options.autosave = data->menuEntries[MENU_ENTRY_AUTOSAVE].value;
-        data->options.sendToBoxes = data->menuEntries[MENU_ENTRY_SEND_TO_BOXES].value;
-        data->options.giveNicknames = data->menuEntries[MENU_ENTRY_GIVE_NICKNAMES].value;
-        data->options.expShare = data->menuEntries[MENU_ENTRY_EXP_SHARE].value;
+        data->options.camera3D = data->menuEntries[MENU_ENTRY_3D_CAMERA].value ^ 1;
+        data->options.autosave = data->menuEntries[MENU_ENTRY_AUTOSAVE].value ^ 1;
+        data->options.sendToBoxes = data->menuEntries[MENU_ENTRY_SEND_TO_BOXES].value ^ 1;
+        data->options.giveNicknames = data->menuEntries[MENU_ENTRY_GIVE_NICKNAMES].value ^ 1;
+        data->options.expShare = data->menuEntries[MENU_ENTRY_EXP_SHARE].value ^ 1;
         data->options.expMode = data->menuEntries[MENU_ENTRY_EXP_MODE].value;
         data->options.bgmVolume = data->menuEntries[MENU_ENTRY_BGM_VOLUME].value;
         data->options.sfxVolume = data->menuEntries[MENU_ENTRY_SFX_VOLUME].value;
@@ -1069,6 +1069,15 @@ static void OptionsApp_SetupInterfaceText(OptionsApp_Data *data) {
     String_Delete(tmpString);
 }
 
+// Battle Animations and Sound Output load labels from the sequential vanilla
+// pool in raw order; swap the two strings in place to display them with the
+// second choice first, without renumbering the pool.
+static void OptionsApp_SwapTwoStateLabels(OptionsApp_Data *data, u16 entry) {
+    String *tmp = data->menuEntries[entry].strings[0];
+    data->menuEntries[entry].strings[0] = data->menuEntries[entry].strings[1];
+    data->menuEntries[entry].strings[1] = tmp;
+}
+
 static void OptionsApp_LoadMenuEntriesData(OptionsApp_Data *data) {
     u16 i, j;
     u16 msgNum = 3; // TEXT_SPEED labels come from sTextSpeedChoiceMsgIds; the shared pool continues after its 3 stock rows
@@ -1088,20 +1097,24 @@ static void OptionsApp_LoadMenuEntriesData(OptionsApp_Data *data) {
         }
     }
 
+    OptionsApp_SwapTwoStateLabels(data, MENU_ENTRY_BATTLE_SCENE); // "Battle Animations": Off, On
+    OptionsApp_SwapTwoStateLabels(data, MENU_ENTRY_SOUND_METHOD); // "Sound Output": Mono, Stereo
+
     data->menuEntries[MENU_ENTRY_TEXT_SPEED].value = (data->options.textSpeed < NELEMS(sTextSpeedRawToChoice)) ? sTextSpeedRawToChoice[data->options.textSpeed] : 2;
-    data->menuEntries[MENU_ENTRY_BATTLE_SCENE].value = data->options.battleScene;
+    data->menuEntries[MENU_ENTRY_BATTLE_SCENE].value = data->options.battleScene ^ 1;
     data->menuEntries[MENU_ENTRY_BATTLE_STYLE].value = data->options.battleStyle;
-    data->menuEntries[MENU_ENTRY_SOUND_METHOD].value = data->options.soundMethod;
+    data->menuEntries[MENU_ENTRY_SOUND_METHOD].value = data->options.soundMethod ^ 1;
 
     data->menuEntries[MENU_ENTRY_FRAME].value = data->options.frame;
     data->menuEntries[MENU_ENTRY_6].value = 0;
     // Added settings: seed from the save. Old saves hold garbage in the new
-    // words, so clamp the volume rows into the carousel's 0-10 range.
-    data->menuEntries[MENU_ENTRY_3D_CAMERA].value = data->options.camera3D;
-    data->menuEntries[MENU_ENTRY_AUTOSAVE].value = data->options.autosave;
-    data->menuEntries[MENU_ENTRY_SEND_TO_BOXES].value = data->options.sendToBoxes;
-    data->menuEntries[MENU_ENTRY_GIVE_NICKNAMES].value = data->options.giveNicknames;
-    data->menuEntries[MENU_ENTRY_EXP_SHARE].value = data->options.expShare;
+    // words, so clamp volumes to 0-10 and normalize the two-state rows; those
+    // rows display Off first, so slot = stored raw (0 = On) flipped.
+    data->menuEntries[MENU_ENTRY_3D_CAMERA].value = (data->options.camera3D ? 1 : 0) ^ 1;
+    data->menuEntries[MENU_ENTRY_AUTOSAVE].value = (data->options.autosave ? 1 : 0) ^ 1;
+    data->menuEntries[MENU_ENTRY_SEND_TO_BOXES].value = (data->options.sendToBoxes ? 1 : 0) ^ 1;
+    data->menuEntries[MENU_ENTRY_GIVE_NICKNAMES].value = (data->options.giveNicknames ? 1 : 0) ^ 1;
+    data->menuEntries[MENU_ENTRY_EXP_SHARE].value = (data->options.expShare ? 1 : 0) ^ 1;
     data->menuEntries[MENU_ENTRY_EXP_MODE].value = data->options.expMode;
     data->menuEntries[MENU_ENTRY_BGM_VOLUME].value = (data->options.bgmVolume < 11) ? data->options.bgmVolume : 10;
     data->menuEntries[MENU_ENTRY_SFX_VOLUME].value = (data->options.sfxVolume < 11) ? data->options.sfxVolume : 10;
@@ -1487,16 +1500,17 @@ static void OptionsApp_SwitchOptionPage(OptionsApp_Data *data, u32 page) {
 static void OptionsApp_ResetToDefaults(OptionsApp_Data *data) {
     u16 i;
 
+    // values are carousel slots; the Off-first rows show On in slot 1
     data->menuEntries[MENU_ENTRY_TEXT_SPEED].value = 2;     // Medium
-    data->menuEntries[MENU_ENTRY_BATTLE_SCENE].value = 0;   // On
+    data->menuEntries[MENU_ENTRY_BATTLE_SCENE].value = 1;   // On
     data->menuEntries[MENU_ENTRY_BATTLE_STYLE].value = 1;   // Set
-    data->menuEntries[MENU_ENTRY_SOUND_METHOD].value = 0;   // Stereo
+    data->menuEntries[MENU_ENTRY_SOUND_METHOD].value = 1;   // Stereo (row shows Mono first)
     data->menuEntries[MENU_ENTRY_FRAME].value = 0;          // frame type 1
-    data->menuEntries[MENU_ENTRY_3D_CAMERA].value = 0;      // On
-    data->menuEntries[MENU_ENTRY_AUTOSAVE].value = 0;       // On
-    data->menuEntries[MENU_ENTRY_SEND_TO_BOXES].value = 0;  // On
-    data->menuEntries[MENU_ENTRY_GIVE_NICKNAMES].value = 0; // On
-    data->menuEntries[MENU_ENTRY_EXP_SHARE].value = 0;      // On
+    data->menuEntries[MENU_ENTRY_3D_CAMERA].value = 1;      // On
+    data->menuEntries[MENU_ENTRY_AUTOSAVE].value = 1;       // On
+    data->menuEntries[MENU_ENTRY_SEND_TO_BOXES].value = 1;  // On
+    data->menuEntries[MENU_ENTRY_GIVE_NICKNAMES].value = 1; // On
+    data->menuEntries[MENU_ENTRY_EXP_SHARE].value = 1;      // On
     data->menuEntries[MENU_ENTRY_EXP_MODE].value = 1;       // Deferred
     data->menuEntries[MENU_ENTRY_BGM_VOLUME].value = 10;
     data->menuEntries[MENU_ENTRY_SFX_VOLUME].value = 10;
@@ -1554,7 +1568,7 @@ static void OptionsApp_UpdateMenuEntry(OptionsApp_Data *data, u16 menuEntryId) {
         }
         break;
     case MENU_ENTRY_SOUND_METHOD:
-        GF_SndSetMonoFlag(data->menuEntries[menuEntryId].value);
+        GF_SndSetMonoFlag(data->menuEntries[menuEntryId].value ^ 1); // slot 0 = Mono after the display swap
         break;
     case MENU_ENTRY_GB_SOUNDS:
         SoundSys_ApplyGBSounds(data->menuEntries[menuEntryId].value);
