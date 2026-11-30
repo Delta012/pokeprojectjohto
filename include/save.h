@@ -59,8 +59,8 @@ struct AsyncWriteManager {
     u32 state;
     u32 count;
     BOOL waitingAsync;
-    u32 state_sub;
-    u32 curSegment;
+    u32 state_sub;   // page scan: exclusive end of the queued write run (page index)
+    u32 curSegment;  // page scan: slot-relative index to resume from
 };
 
 typedef struct SaveData {
@@ -80,10 +80,9 @@ typedef struct SaveData {
     u16 pcStorageLastCRC;
     u16 pcStorageCRC;
     u16 numModifiedBoxes;
-    u16 nextBoxToWrite;
     u8 sectorCleanFlag[2];
     u16 lastGoodSector;
-} SaveData; // size=0x2330C
+} SaveData; // size=0x23314
 
 struct SaveSlotCheck {
     BOOL valid;

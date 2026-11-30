@@ -265,9 +265,8 @@ void CARDi_CommandEnd(s32 initial, s32 limit) {
         if (limit) {
             s32 remain = (s32)((u32)limit - (u32)initial);
             while (!IsBackupWriteDone() && remain > 0) {
-                s32 delay = remain < 5 ? remain : 5;
-                OS_Sleep(delay);
-                remain -= delay;
+                OS_Sleep(1); // FASTER-SAVE R2-5: re-check the busy bit every 1 ms (was every 5); remain still drains from limit, so every timeout budget (write_page_total=300, WaitPrevCommand 50, erase 5000) is bit-identical
+                remain -= 1;
             }
         }
         {

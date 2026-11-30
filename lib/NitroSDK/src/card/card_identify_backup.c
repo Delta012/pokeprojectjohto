@@ -67,7 +67,7 @@ void CARDi_IdentifyBackupCore(CARDBackupType type) {
         case 0x40000:
         case 0x80000:
         case 0x100000:
-            p->program = 3; // FASTER-SAVE NEW: was 25. Page program needs <=~3 ms; the busy-bit poll up to programmax and the per-page verify are unchanged, so correctness is unchanged, only the fixed margin shrank.
+            p->program = 0; // FASTER-SAVE R2-5: was 25, then 3. No fixed margin at all: the busy-bit poll (status register bit 0, up to programmax) is the hardware-mandated wait; the fixed sleep only guessed at the chip's page-program time. Fallback if a test shows a lost write: set 1, then 3.
             p->programmax = 300;
             p->max = 300;
             p->sectorerase = 5000;

@@ -14,6 +14,72 @@
 static BOOL saveWritten;
 static SaveData *sSaveDataPtr;
 
+// Write decisions come from RAM: each mirror page (256 B) keeps a digest of the bytes it is
+// known to hold - primed at boot/load, updated on every hardware-verified write.
+#define SAVE_FLASH_PAGE_SHIFT  8
+#define SAVE_FLASH_PAGE_SIZE   (1 << SAVE_FLASH_PAGE_SHIFT)
+#define SAVE_FLASH_PAGE_COUNT  (SAVE_PAGE_MAX * SAVE_SECTOR_SIZE / SAVE_FLASH_PAGE_SIZE) // 560
+
+static u32 sFlashPageDigest[2][SAVE_FLASH_PAGE_COUNT]; // per mirror, indexed by mirror-relative page
+
+// pageIdx is folded in so identical pages are told apart. A false match only ever leaves one
+// mirror stale: its footer CRC fails on the next load and the previous save is used.
+static u32 Save_FlashPageDigest(u32 pageIdx, const void *data, u32 size) {
+    const u32 *words = (const u32 *)data;
+    u32 h;
+    u32 i;
+
+    GF_ASSERT(((u32)data & 3) == 0);
+    h = (pageIdx * 0x9E3779B9) ^ (size * 0x85EBCA6B);
+    for (i = 0; i < size / 4; i++) {
+        h ^= words[i];
+        h = (h << 5) | (h >> 27);
+        h = h * 0x01000193 + 0x9E3779B1;
+    }
+    return h;
+}
+
+// Records the digest of every page the slot footer CRCs cover, from an image holding the
+// mirror's exact bytes (the mirror image read at boot, or dynamic_region after a load).
+static void Save_MirrorDigestsSetFromImage(u8 mirror, const u8 *image) {
+    const struct SaveSlotSpec *specs = sSaveDataPtr->saveSlotSpecs;
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        const struct SaveSlotSpec *spec = &specs[i];
+        u32 dataBytes = spec->size - sizeof(struct SaveChunkFooter);
+        u32 off;
+
+        for (off = spec->offset; off < spec->offset + dataBytes; off += SAVE_FLASH_PAGE_SIZE) {
+            u32 span = dataBytes - (off - spec->offset);
+            u32 pageIdx = off >> SAVE_FLASH_PAGE_SHIFT;
+
+            if (span > SAVE_FLASH_PAGE_SIZE) {
+                span = SAVE_FLASH_PAGE_SIZE;
+            }
+            sFlashPageDigest[mirror][pageIdx] = Save_FlashPageDigest(pageIdx, image + off, span);
+        }
+    }
+}
+
+// Forgets everything known about a mirror: a fresh or half-written mirror is never trusted.
+static void Save_MirrorDigestsInvalidate(u8 mirror) {
+    MI_CpuFillFast(sFlashPageDigest[mirror], -1, sizeof(sFlashPageDigest[mirror]));
+}
+
+// Digest of slot-relative page seg of spec as it currently sits in the RAM image.
+// Only valid for pages that exist in the spec's CRC'd data range.
+static u32 Save_RamPageDigest(SaveData *saveData, const struct SaveSlotSpec *spec, u32 seg) {
+    u32 dataBytes = spec->size - sizeof(struct SaveChunkFooter);
+    u32 rel = seg << SAVE_FLASH_PAGE_SHIFT;
+    u32 span = dataBytes - rel;
+
+    if (span > SAVE_FLASH_PAGE_SIZE) {
+        span = SAVE_FLASH_PAGE_SIZE;
+    }
+    return Save_FlashPageDigest((spec->offset + rel) >> SAVE_FLASH_PAGE_SHIFT, saveData->dynamic_region + spec->offset + rel, span);
+}
+
 static u32 Save_IsNewGame(SaveData *saveData);
 static void Save_SetExtraChunksExist(SaveData *saveData);
 static u32 Save_CalcNumModifiedPCBoxes(SaveData *saveData);
@@ -35,7 +101,7 @@ static BOOL FlashLoadSaveDataFromChunk(u32 slot, struct SaveSlotSpec *spec, void
 static BOOL Save_LoadDynamicRegion(SaveData *saveData);
 static int Save_WriteChunkFooterAsync(SaveData *saveData, int idx, u8 slot);
 static void Save_WriteManInit(SaveData *saveData, struct AsyncWriteManager *writeMan, int a2);
-static int HandleWriteSaveAsync_NormalData(SaveData *saveData, struct AsyncWriteManager *writeMan);
+static int HandleWriteSaveAsync_PageScan(SaveData *saveData, struct AsyncWriteManager *writeMan);
 static void Save_WriteManFinish(SaveData *saveData, struct AsyncWriteManager *writeMan, int status);
 static void CancelAsyncSave(SaveData *saveData, struct AsyncWriteManager *writeMan);
 static int _NowWriteFlash(SaveData *saveData);
@@ -57,16 +123,8 @@ static s32 FlashWriteChunkInternal(u32 offset, void *data, u32 size);
 static BOOL WaitFlashWrite(s32 lockId, BOOL checkResult, BOOL *resultSuccess);
 static void SaveErrorHandling(s32 lockId, int code);
 static int HandleWriteSaveAsync_PCBoxes(SaveData *saveData, struct AsyncWriteManager *writeMan);
-static int Save_WritePCBoxes(SaveData *saveData, struct AsyncWriteManager *writeMan);
-static int Save_WriteNextPCBox(SaveData *saveData, struct SaveSlotSpec *spec, u8 slot);
-static int Save_WritePCFooter(SaveData *saveData, struct SaveSlotSpec *spec, u8 slot);
 static u32 Save_CalcPCBoxModifiedFlags(SaveData *saveData);
 static u32 PCModifiedFlags_CountModifiedBoxes(u32 flags);
-static u32 PCModifiedFlags_GetIndexOfNthModifiedBox(u32 flags, u8 last);
-static BOOL FlashSegmentIdentical(u32 offset, const void *data, u32 size);
-static BOOL Save_GetWriteSegment(SaveData *saveData, int specIdx, u32 segIdx, u32 *offset, u32 *size);
-static BOOL Save_PCBoxIdentical(SaveData *saveData, int specIdx, u8 slot, u8 boxno);
-static BOOL Save_PCTailIdentical(SaveData *saveData, int specIdx, u8 slot);
 
 SaveData *SaveData_New(void) {
     SaveData *ret;
@@ -77,6 +135,8 @@ SaveData *SaveData_New(void) {
     ret = Heap_Alloc(HEAP_ID_1, sizeof(SaveData));
     MI_CpuClearFast(ret, sizeof(SaveData));
     sSaveDataPtr = ret;
+    Save_MirrorDigestsInvalidate(0); // sentinel first: zero-init of the static array is not "unknown"
+    Save_MirrorDigestsInvalidate(1);
 
     ret->flashChipDetected = SaveDetectFlash();
     ret->saveFileExists = FALSE;
@@ -216,6 +276,8 @@ void Save_InitDynamicRegion(SaveData *saveData) {
     saveData->sectorCleanFlag[0] = 1;
     saveData->sectorCleanFlag[1] = 1;
     Save_InitDynamicRegion_Internal(saveData->dynamic_region, saveData->arrayHeaders);
+    Save_MirrorDigestsInvalidate(0); // fresh image matches no mirror
+    Save_MirrorDigestsInvalidate(1);
 }
 
 BOOL Save_FlashChipIsDetected(SaveData *saveData) {
@@ -274,7 +336,7 @@ int Save_WriteFileAsync(SaveData *saveData) {
     if (saveData->asyncWriteMan.curSector == 1) {
         ret = HandleWriteSaveAsync_PCBoxes(saveData, &saveData->asyncWriteMan);
     } else {
-        ret = HandleWriteSaveAsync_NormalData(saveData, &saveData->asyncWriteMan);
+        ret = HandleWriteSaveAsync_PageScan(saveData, &saveData->asyncWriteMan);
     }
     if (!(ret == WRITE_STATUS_CONTINUE || ret == WRITE_STATUS_NEXT)) {
         Save_WriteManFinish(saveData, &saveData->asyncWriteMan, ret);
@@ -460,6 +522,9 @@ static int Save_GetSaveFilesStatus(SaveData *saveData) {
         SaveSlotCheck_InitDummy(&checks_main[1]);
         SaveSlotCheck_InitDummy(&checks_sub[1]);
     }
+    // The buffers just read ARE the mirror bytes: priming costs two hash passes, no extra flash reads.
+    Save_MirrorDigestsSetFromImage(0, data1);
+    Save_MirrorDigestsSetFromImage(1, data2);
     Heap_Free(data1);
     Heap_Free(data2);
 
@@ -585,6 +650,8 @@ static BOOL Save_LoadDynamicRegion(SaveData *saveData) {
             return FALSE;
         }
     }
+    // The loaded RAM image IS the mirror content now: make it the source of truth.
+    Save_MirrorDigestsSetFromImage((u8)saveData->lastGoodSector, saveData->dynamic_region);
     for (i = 0; i < SAVE_BLOCK_NUM; i++) {
         saveData->arrayHeaders[i].crc = GF_CalcCRC16(SaveArray_Get(saveData, i), saveData->arrayHeaders[i].size);
     }
@@ -594,108 +661,6 @@ static BOOL Save_LoadDynamicRegion(SaveData *saveData) {
     Save_Frontier_Load(saveData);
     Save_FriendRoster_LoadFromSave(saveData);
     return TRUE;
-}
-
-static BOOL FlashSegmentIdentical(u32 offset, const void *data, u32 size) {
-    u8 *scratch;
-    u32 done;
-    BOOL match;
-
-    scratch = Heap_AllocAtEnd(HEAP_ID_3, SAVE_SECTOR_SIZE);
-    if (scratch == NULL) {
-        return FALSE;
-    }
-    done = 0;
-    match = TRUE;
-    while (done < size) {
-        u32 len = size - done;
-        const u32 *a;
-        const u32 *b;
-        u32 words;
-        u32 i;
-
-        if (len > SAVE_SECTOR_SIZE) {
-            len = SAVE_SECTOR_SIZE;
-        }
-        if (!FlashLoadChunk(offset + done, scratch, len)) {
-            match = FALSE;
-            break;
-        }
-        a = (const u32 *)scratch;
-        b = (const u32 *)((const u8 *)data + done);
-        words = len / 4;
-        for (i = 0; i < words; i++) {
-            if (a[i] != b[i]) {
-                match = FALSE;
-                break;
-            }
-        }
-        if (!match) {
-            break;
-        }
-        done += len;
-    }
-    Heap_Free(scratch);
-    return match;
-}
-
-// Walks one slot spec's flash image [0, size - footer) as alternating gap/chunk segments
-// so unchanged segments can be skipped while still covering every byte of the old whole-slot write.
-static BOOL Save_GetWriteSegment(SaveData *saveData, int specIdx, u32 segIdx, u32 *offset, u32 *size) {
-    const struct SaveArrayHeader *hdr;
-    u32 cursor;
-    u32 seg;
-    int i;
-
-    cursor = 0;
-    seg = 0;
-    for (i = 0; i < SAVE_BLOCK_NUM; i++) {
-        hdr = &saveData->arrayHeaders[i];
-        if ((int)hdr->slot != specIdx) {
-            continue;
-        }
-        if (hdr->offset > cursor) {
-            if (seg == segIdx) {
-                *offset = cursor;
-                *size = hdr->offset - cursor;
-                return TRUE;
-            }
-            seg++;
-        }
-        if (seg == segIdx) {
-            *offset = hdr->offset;
-            *size = hdr->size;
-            return TRUE;
-        }
-        seg++;
-        cursor = hdr->offset + hdr->size;
-    }
-    {
-        u32 dataSize = saveData->saveSlotSpecs[specIdx].size - sizeof(struct SaveChunkFooter);
-        if (cursor < dataSize) {
-            if (seg == segIdx) {
-                *offset = cursor;
-                *size = dataSize - cursor;
-                return TRUE;
-            }
-        }
-    }
-    return FALSE;
-}
-
-static BOOL Save_PCBoxIdentical(SaveData *saveData, int specIdx, u8 slot, u8 boxno) {
-    struct SaveSlotSpec *spec = &saveData->saveSlotSpecs[specIdx];
-    u32 boxSize = PCStorage_GetSizeOfBox();
-
-    return FlashSegmentIdentical(GetChunkOffsetFromCurrentSaveSlot(slot, spec) + boxSize * boxno, saveData->dynamic_region + spec->offset + boxSize * boxno, boxSize);
-}
-
-static BOOL Save_PCTailIdentical(SaveData *saveData, int specIdx, u8 slot) {
-    struct SaveSlotSpec *spec = &saveData->saveSlotSpecs[specIdx];
-    u32 pc_size = PCStorage_GetSizeOfBox() * PCStorage_GetNumBoxes();
-    u32 sector_size = spec->size - sizeof(struct SaveChunkFooter);
-
-    return FlashSegmentIdentical(GetChunkOffsetFromCurrentSaveSlot(slot, spec) + pc_size, saveData->dynamic_region + spec->offset + pc_size, sector_size - pc_size);
 }
 
 static int Save_WriteChunkFooterAsync(SaveData *saveData, int idx, u8 slot) {
@@ -726,26 +691,41 @@ static void Save_WriteManInit(SaveData *saveData, struct AsyncWriteManager *writ
     Sys_SetSleepDisableFlag(1);
 }
 
-static int HandleWriteSaveAsync_NormalData(SaveData *saveData, struct AsyncWriteManager *writeMan) {
+// Writes the pages of writeMan->curSector whose RAM digest differs from the target mirror's,
+// then commits the slot footer LAST. Resumable via curSegment (slot-relative page index).
+static int HandleWriteSaveAsync_PageScan(SaveData *saveData, struct AsyncWriteManager *writeMan) {
     BOOL result;
     switch (writeMan->state) {
     case 0:
         {
+            u8 mirror = (u8)(saveData->lastGoodSector == 0);
             struct SaveSlotSpec *spec = &saveData->saveSlotSpecs[writeMan->curSector];
-            u32 base = GetChunkOffsetFromCurrentSaveSlot(saveData->lastGoodSector == 0, spec);
+            u32 base = GetChunkOffsetFromCurrentSaveSlot(mirror, spec);
+            u32 dataBytes = spec->size - sizeof(struct SaveChunkFooter);
             for (;;) {
-                u32 segOff;
-                u32 segSize;
-                if (!Save_GetWriteSegment(saveData, writeMan->curSector, writeMan->curSegment, &segOff, &segSize)) {
+                u32 rel = writeMan->curSegment << SAVE_FLASH_PAGE_SHIFT;
+                u32 runEnd;
+                u32 runBytes;
+
+                if (rel >= dataBytes) {
                     writeMan->curSegment = 0;
                     writeMan->state = 2;
                     break;
                 }
-                if (FlashSegmentIdentical(base + segOff, saveData->dynamic_region + spec->offset + segOff, segSize)) {
+                if (sFlashPageDigest[mirror][(spec->offset + rel) >> SAVE_FLASH_PAGE_SHIFT] == Save_RamPageDigest(saveData, spec, writeMan->curSegment)) {
                     writeMan->curSegment++;
                     continue;
                 }
-                writeMan->lockId = FlashWriteChunkInternal(base + segOff, saveData->dynamic_region + spec->offset + segOff, segSize);
+                // Merge consecutive dirty pages: the run is page-aligned, so it covers
+                // exactly the union of their bytes, never more than page-wise writes.
+                runEnd = writeMan->curSegment + 1;
+                while ((runEnd << SAVE_FLASH_PAGE_SHIFT) < dataBytes
+                    && sFlashPageDigest[mirror][(spec->offset + (runEnd << SAVE_FLASH_PAGE_SHIFT)) >> SAVE_FLASH_PAGE_SHIFT] != Save_RamPageDigest(saveData, spec, runEnd)) {
+                    runEnd++;
+                }
+                runBytes = ((runEnd << SAVE_FLASH_PAGE_SHIFT) < dataBytes ? (runEnd << SAVE_FLASH_PAGE_SHIFT) : dataBytes) - rel;
+                writeMan->state_sub = runEnd; // exclusive end of the queued run (slot-relative page index)
+                writeMan->lockId = FlashWriteChunkInternal(base + rel, saveData->dynamic_region + spec->offset + rel, runBytes);
                 writeMan->waitingAsync = TRUE;
                 writeMan->state = 1;
                 break;
@@ -763,9 +743,22 @@ static int HandleWriteSaveAsync_NormalData(SaveData *saveData, struct AsyncWrite
         if (!result) {
             return WRITE_STATUS_TOTAL_FAIL;
         }
-        writeMan->curSegment++;
-        writeMan->state = 0;
-        break;
+        {
+            // Digests are recorded only after a hardware-verified write: re-hash the whole
+            // run, so merged runs are recorded only whole.
+            u8 mirror = (u8)(saveData->lastGoodSector == 0);
+            struct SaveSlotSpec *spec = &saveData->saveSlotSpecs[writeMan->curSector];
+            u32 seg;
+
+            for (seg = writeMan->curSegment; seg < writeMan->state_sub; seg++) {
+                u32 rel = seg << SAVE_FLASH_PAGE_SHIFT;
+
+                sFlashPageDigest[mirror][(spec->offset + rel) >> SAVE_FLASH_PAGE_SHIFT] = Save_RamPageDigest(saveData, spec, seg);
+            }
+            writeMan->curSegment = writeMan->state_sub;
+            writeMan->state = 0;
+            break;
+        }
     case 2:
         SaveSlot_BuildFooter(saveData, saveData->dynamic_region, writeMan->curSector);
         writeMan->lockId = Save_WriteChunkFooterAsync(saveData, writeMan->curSector, saveData->lastGoodSector == 0);
@@ -790,12 +783,14 @@ static int HandleWriteSaveAsync_NormalData(SaveData *saveData, struct AsyncWrite
 }
 
 static void Save_WriteManFinish(SaveData *saveData, struct AsyncWriteManager *writeMan, int status) {
+    u8 target = (u8)(saveData->lastGoodSector == 0); // the mirror written by this pass, computed before the flip below
+
     saveData->numModifiedBoxes = 0;
-    saveData->nextBoxToWrite = 0;
-    if (status == 3) {
+    if (status == WRITE_STATUS_TOTAL_FAIL) {
         if (writeMan->rollbackCounter) {
             saveData->saveCounter = writeMan->count;
         }
+        Save_MirrorDigestsInvalidate(target); // a half-written mirror must never be trusted again
     } else {
         saveData->boxModifiedFlags = Save_GetPCBoxModifiedFlags(saveData);
         saveData->pcStorageLastCRC = saveData->pcStorageCRC;
@@ -830,7 +825,7 @@ static int _NowWriteFlash(SaveData *saveData) {
     Save_WriteManInit(saveData, &writeManager, 2);
     do {
         if (writeManager.curSector != 1) {
-            ret = HandleWriteSaveAsync_NormalData(saveData, &writeManager);
+            ret = HandleWriteSaveAsync_PageScan(saveData, &writeManager);
         } else {
             ret = HandleWriteSaveAsync_PCBoxes(saveData, &writeManager);
         }
@@ -1330,147 +1325,24 @@ void SaveSubstruct_UpdateCRC(int idx) {
 
 static int HandleWriteSaveAsync_PCBoxes(SaveData *saveData, struct AsyncWriteManager *writeMan) {
     u32 pcStorageSize;
-    int result;
-    int writeSuccess;
-    void *data;
-    switch (writeMan->state) {
-    case 0:
+
+    if (writeMan->state == 0 && writeMan->curSegment == 0) { // preamble runs exactly once per save pass for slot 1
         saveData->newBoxModifiedFlags = Save_CalcPCBoxModifiedFlags(saveData);
         saveData->numModifiedBoxes = PCModifiedFlags_CountModifiedBoxes(saveData->newBoxModifiedFlags);
-        saveData->nextBoxToWrite = 0;
         pcStorageSize = PCStorage_GetSizeOfBox() * PCStorage_GetNumBoxes();
         saveData->pcStorageCRC = GF_CalcCRC16(SaveArray_Get(saveData, SAVE_PCSTORAGE), pcStorageSize);
         if (saveData->numModifiedBoxes == 0) {
             GF_ASSERT(saveData->pcStorageCRC == saveData->pcStorageLastCRC);
             Save_PCStorage_ClearBoxPadding(saveData);
             if (saveData->pcStorageCRC != saveData->pcStorageLastCRC) {
+                // padding-only drift: force every box, so no page can be digest-skipped
                 saveData->numModifiedBoxes = PCStorage_GetNumBoxes();
                 saveData->newBoxModifiedFlags = BOX_ALL_MODIFIED_FLAG;
                 Save_SetAllPCBoxesModified(saveData);
             }
         }
-        writeMan->state_sub = 0;
-        data = saveData->dynamic_region;
-        SaveSlot_BuildFooter(saveData, data, writeMan->curSector);
-        writeMan->state++;
-        // fallthrough
-    case 1:
-        result = Save_WritePCBoxes(saveData, writeMan);
-        if (result == 0) {
-            return WRITE_STATUS_TOTAL_FAIL;
-        }
-        if (result == 1) {
-            writeMan->state++;
-            if (writeMan->curSector + 1 == writeMan->numSectors) {
-                return WRITE_STATUS_NEXT;
-            }
-        }
-        break;
-    case 2:
-        writeMan->lockId = Save_WriteChunkFooterAsync(saveData, writeMan->curSector, saveData->lastGoodSector == 0);
-        writeMan->waitingAsync = 1;
-        writeMan->state++;
-        // fallthrough
-    case 3:
-        if (WaitFlashWrite(writeMan->lockId, writeMan->waitingAsync, &writeSuccess)) {
-            writeMan->waitingAsync = 0;
-            if (!writeSuccess) {
-                return WRITE_STATUS_TOTAL_FAIL;
-            }
-            writeMan->curSector++;
-            if (writeMan->curSector == writeMan->numSectors) {
-                return WRITE_STATUS_SUCCESS;
-            }
-            writeMan->state = 0;
-        }
-        break;
     }
-    return WRITE_STATUS_CONTINUE;
-}
-
-static int Save_WritePCBoxes(SaveData *saveData, struct AsyncWriteManager *writeMan) {
-    int write_ok;
-
-    switch (writeMan->state_sub) {
-    case 0:
-        if (saveData->nextBoxToWrite >= saveData->numModifiedBoxes) {
-            writeMan->state_sub = 3;
-        } else {
-            writeMan->state_sub++;
-        }
-        break;
-    case 1:
-        {
-            u8 boxno = (u8)PCModifiedFlags_GetIndexOfNthModifiedBox(saveData->newBoxModifiedFlags, saveData->nextBoxToWrite);
-            if (boxno != 0xFF && Save_PCBoxIdentical(saveData, writeMan->curSector, saveData->lastGoodSector == 0, boxno)) {
-                saveData->nextBoxToWrite++;
-                writeMan->state_sub = 0;
-                break;
-            }
-        }
-        writeMan->lockId = Save_WriteNextPCBox(saveData, &saveData->saveSlotSpecs[writeMan->curSector], saveData->lastGoodSector == 0);
-        writeMan->waitingAsync = 1;
-        writeMan->state_sub++;
-        // fallthrough
-    case 2:
-        if (WaitFlashWrite(writeMan->lockId, writeMan->waitingAsync, &write_ok)) {
-            writeMan->waitingAsync = 0;
-            if (!write_ok) {
-                return 0;
-            }
-            saveData->nextBoxToWrite++;
-            writeMan->state_sub = 0;
-        }
-        break;
-    case 3:
-        if (Save_PCTailIdentical(saveData, writeMan->curSector, saveData->lastGoodSector == 0)) {
-            return 1;
-        }
-        writeMan->lockId = Save_WritePCFooter(saveData, &saveData->saveSlotSpecs[writeMan->curSector], saveData->lastGoodSector == 0);
-        writeMan->waitingAsync = 1;
-        writeMan->state_sub++;
-        // fallthrough
-    case 4:
-        if (WaitFlashWrite(writeMan->lockId, writeMan->waitingAsync, &write_ok)) {
-            writeMan->waitingAsync = 0;
-            writeMan->state_sub = 0;
-            if (!write_ok) {
-                return 0;
-            }
-            return 1;
-        }
-        break;
-    }
-    return 2;
-}
-
-static int Save_WriteNextPCBox(SaveData *saveData, struct SaveSlotSpec *spec, u8 slot) {
-    u32 boxno;
-    u32 box_size;
-    u32 offset;
-
-    box_size = PCStorage_GetSizeOfBox();
-    offset = GetChunkOffsetFromCurrentSaveSlot(slot, spec);
-    boxno = PCModifiedFlags_GetIndexOfNthModifiedBox(saveData->newBoxModifiedFlags, saveData->nextBoxToWrite);
-    GF_ASSERT(boxno != 0xFF);
-    return FlashWriteChunkInternal(offset + box_size * boxno, saveData->dynamic_region + spec->offset + box_size * boxno, box_size);
-}
-
-static int Save_WritePCFooter(SaveData *saveData, struct SaveSlotSpec *spec, u8 slot) {
-    u32 sector_size;
-    u32 offset;
-    void *data;
-    u32 pc_size;
-
-    pc_size = PCStorage_GetSizeOfBox() * PCStorage_GetNumBoxes();
-    offset = GetChunkOffsetFromCurrentSaveSlot(slot, spec);
-    data = saveData->dynamic_region + spec->offset;
-    sector_size = spec->size - sizeof(struct SaveChunkFooter);
-    GF_ASSERT(sector_size != 0);
-    // FASTER-SAVE: the footer CRC is built once by SaveSlot_BuildFooter and checked on load
-    // (ValidateSaveSectorFooter) + every write is hardware-verified; the old second full
-    // CRC16 pass here only re-asserted that same value, so it is removed.
-    return FlashWriteChunkInternal(offset + pc_size, data + pc_size, sector_size - pc_size);
+    return HandleWriteSaveAsync_PageScan(saveData, writeMan);
 }
 
 static u32 Save_CalcPCBoxModifiedFlags(SaveData *saveData) {
@@ -1498,23 +1370,4 @@ static u32 PCModifiedFlags_CountModifiedBoxes(u32 flags) {
         flags &= BOX_ALL_MODIFIED_FLAG;
     }
     return n;
-}
-
-static u32 PCModifiedFlags_GetIndexOfNthModifiedBox(u32 flags, u8 last) {
-    u8 i, n;
-    u32 t;
-
-    n = 0;
-    t = PCStorage_GetNumBoxes();
-    for (i = 0; i < t; i++) {
-        if (flags & 1) {
-            if (n == last) {
-                return i;
-            }
-            n++;
-        }
-        flags >>= 1;
-        flags &= BOX_ALL_MODIFIED_FLAG;
-    }
-    return 0xFF;
 }
