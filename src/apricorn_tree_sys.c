@@ -3,7 +3,12 @@
 #include "constants/apricorns.h"
 
 #include "apricorn_tree.h"
+#include "gf_rtc.h"
 #include "save_misc_data.h"
+
+// A picked tree regrows once this many IN-GAME HOURS have passed since it was picked
+// (1 in-game day = 24 in-game hours = 120 real min). 48 hours = 2 in-game days = 240 real min.
+#define APRICORN_REGROW_INGAME_HOURS 48
 
 static const u8 sTreeApricorns[NUM_APRICORN_TREE] = {
     APRICORN_BLK, // Route 1
@@ -88,14 +93,23 @@ int ApricornTrees_GetApricorn(const APRICORN_TREE *trees, int idx) {
 
 void ApricornTrees_PickApricorn(APRICORN_TREE *trees, int idx) {
     ApricornTree_Clear(&trees[idx]);
+    // stamp the regrow hour (in-game hour + 1; u16 wrap-safe subtraction on check)
+    trees[idx].unk_2 = (u16)(GF_GameClock_GetTotalSeconds() / 3600 + 1);
 }
 
 void ApricornTrees_RegrowEmpty(APRICORN_TREE *trees) {
+    u16 hoursPlus1 = (u16)(GF_GameClock_GetTotalSeconds() / 3600 + 1);
     int i;
     for (i = 0; i < MAX_APRICORN_TREE; i++) {
-        if (!trees[i].hasApricorn) {
-            trees[i].hasApricorn = 1;
-            trees[i].unk_1 = 1;
+        if (trees[i].hasApricorn) {
+            continue;
         }
+        // picked trees always carry an hour stamp; u16 wrap-around subtraction is intentional
+        if ((u16)(hoursPlus1 - trees[i].unk_2) < APRICORN_REGROW_INGAME_HOURS) {
+            continue;
+        }
+        trees[i].hasApricorn = 1;
+        trees[i].unk_1 = 1;
+        trees[i].unk_2 = 0;
     }
 }

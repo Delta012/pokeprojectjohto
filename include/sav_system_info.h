@@ -12,7 +12,7 @@ typedef struct SysInfo_RTC {
     s32 days_since_nitro_epoch;
     s64 seconds_since_nitro_epoch;
     s64 seconds_at_game_clear;
-    u32 penaltyInMinutes;
+    u32 unused_penalty_minutes; // retired RTC anti-cheat penalty: changing the real clock is a player choice; kept for save layout
 } SysInfo_RTC;
 
 typedef struct SysInfo {
@@ -23,7 +23,10 @@ typedef struct SysInfo {
     SysInfo_RTC rtc_info;
     u8 mysteryGiftActive;
     s32 dwcProfileId;
-    u8 padding_50[0xC];
+    u32 game_clock_seconds; // 0x50 in-game clock: total in-game seconds (86400/day); 0 = never seeded (zeroed init or pre-clock save)
+    u16 safari_growth_anchor_halfdays; // 0x54 staged safari area growth: anchor in half-in-game-day units; 0 = never seeded
+    u16 safari_growth_points; // 0x56 staged area level points given; the next point waits (points+1) half in-game days
+    u8 padding_58[4];
 } SysInfo;
 
 u32 Save_SysInfo_sizeof(void);
@@ -40,8 +43,6 @@ void Save_SysInfo_SetMysteryGiftActive(SysInfo *sys_info, u8);
 s32 Save_SysInfo_GetDwcProfileId(SysInfo *sys_info);
 void Save_SysInfo_SetDwcProfileId(SysInfo *sys_info, s32);
 void Save_SysInfo_RTC_Init(SysInfo_RTC *rtc_info);
-BOOL Save_SysInfo_RTC_HasPenalty(SysInfo_RTC *rtc_info);
-void Save_SysInfo_RTC_DecrementPenalty(SysInfo_RTC *rtc_info, u32);
 void SysInfoRTC_HandleContinueOnNewConsole(SysInfo_RTC *rtc_info);
 
 #endif

@@ -146,26 +146,20 @@ void BerryPotsApp_FormatMessage(BerryPotsAppData *data, enum BerryPotsAppMessage
     StringExpandPlaceholders(data->msgFmt, data->currentStatusString, data->statusStrings[action]);
 }
 
-void BerryPotsApp_UpdateGrowthFromRTC(BerryPotsAppData *data, BOOL startAnims) {
-    RTCDate date1;
-    RTCDate date2;
-    RTCTime time1;
-    RTCTime time2;
+void BerryPotsApp_UpdateGrowthFromClock(BerryPotsAppData *data, BOOL startAnims) {
+    u32 now = GF_GameClock_GetTotalSeconds();
 
-    GF_RTC_CopyDateTime(&date1, &time1);
-    s64 timestamp1 = RTC_ConvertDateTimeToSecond(&date1, &time1);
-    BerryPots_CopyBerryDatetime(data->berryDatetime, &date2, &time2);
-    s64 timestamp2 = RTC_ConvertDateTimeToSecond(&date2, &time2);
-    if (timestamp1 < timestamp2) {
-        BerryPots_SetBerryDatetime(data->berryDatetime, date1, time1);
+    if (*data->berryClockSeconds == 0) {
+        // never seeded (fresh save): re-stamp without growth
+        *data->berryClockSeconds = now;
         return;
     }
 
-    u32 minutesDelta = (timestamp1 - timestamp2) / 60;
+    u32 minutesDelta = (now - *data->berryClockSeconds) / 60; // in-game minutes
     if (minutesDelta > 0) {
         BerryPots_UpdateGrowth(data->berryPots, data->berryGrowthProperties, minutesDelta);
         BerryPotsApp_RefreshPotData(data);
-        BerryPots_SetBerryDatetime(data->berryDatetime, date1, time1);
+        *data->berryClockSeconds = now;
         if (startAnims) {
             BerryPotsApp_StartGrowthAnims(data);
         }

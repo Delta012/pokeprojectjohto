@@ -654,9 +654,6 @@ static void FollowMonSituation_SetTimeOfDay(FieldSystem *fieldSystem, FollowMonS
     case RTC_TIMEOFDAY_NITE:
         situation->timeOfDay = FOLLOW_MON_TIME_NITE;
         break;
-    case RTC_TIMEOFDAY_LATE:
-        situation->timeOfDay = FOLLOW_MON_TIME_LATE;
-        break;
     default:
         GF_ASSERT(FALSE);
         situation->timeOfDay = FOLLOW_MON_TIME_NONE;

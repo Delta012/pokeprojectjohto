@@ -26,7 +26,6 @@ u32 Field_GetHour(FieldSystem *fieldSystem);
 void FieldSystem_GetAdventureStartTime(FieldSystem *fieldSystem, RTCDate *date, RTCTime *time);
 void FieldSystem_GetGameClearTime(FieldSystem *fieldSystem, RTCDate *date, RTCTime *time);
 void FieldSystem_SetGameClearTime(FieldSystem *fieldSystem);
-BOOL FieldSystem_HasPenalty(FieldSystem *fieldSystem);
 UnusedFieldModel *UnusedFieldModel_New(FieldSystem *fieldSystem, enum HeapID heapID);
 void UnusedFieldModel_Delete(UnusedFieldModel *model);
 void FieldSystem_RegrowApricornTrees(FieldSystem *fieldSystem);

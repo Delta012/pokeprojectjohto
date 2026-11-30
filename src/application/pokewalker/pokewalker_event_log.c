@@ -279,7 +279,7 @@ static void PokewalkerEventLog_BuildEntryList(PokewalkerEventLog *eventLog) {
     MATH_QSort(slots, eventLog->count, sizeof(PokewalkerEventLogSlot), (int (*)(const void *, const void *, void *))PokewalkerEventLog_CompareEntryTimes, NULL);
     if (eventLog->count < 2) {
         slots[eventLog->count - 1].record->course = 0;
-        slots[eventLog->count - 1].record->value = GF_RTC_DateTimeToSec();
+        slots[eventLog->count - 1].record->value = GF_RTC_RealDateTimeToSec(); // real timestamp: Pokewalker logs are calendar records
     } else {
         PokewalkerIrRecord *previous = slots[eventLog->count - 2].record;
         slots[eventLog->count - 1].record->course = previous->course;

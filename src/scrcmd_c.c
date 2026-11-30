@@ -4351,7 +4351,7 @@ BOOL ScrCmd_CheckFieldHeapFreeSize(ScriptContext *ctx) {
 BOOL ScrCmd_CheckPlazaLoginTimeElapsed(ScriptContext *ctx) {
     FieldSystem *fieldSystem = ctx->fieldSystem;
     u16 *p_ret = ScriptGetVarPointer(ctx);
-    if (GF_RTC_DateTimeToSec() - fieldSystem->plazaLoginTime >= 120) {
+    if (GF_RTC_RealDateTimeToSec() - fieldSystem->plazaLoginTime >= 120) { // 120 real seconds
         *p_ret = TRUE;
     } else {
         *p_ret = FALSE;

@@ -3,7 +3,6 @@
 
 #include "constants/safari.h"
 
-#include "igt.h"
 #include "player_data.h"
 #include "save.h"
 
@@ -42,7 +41,7 @@ typedef struct SafariZone {
     u8 level;
     u8 objectUnlockLevel : 6;
     u8 activeAreaSet : 2;
-    u16 unlockTime;
+    u16 unlockHalfDays; // anchor in half-in-game-day units for upgrade waits; 0 = never stamped
 } SafariZone;
 
 u32 Save_SafariZone_sizeof(void);
@@ -60,8 +59,9 @@ void SafariZone_AddToAllAreaLevels(SafariZone *safariZone, s32 amount);
 u8 SafariZone_GetObjectUnlockLevel(SafariZone *safari_zone);
 u8 SafariZone_IncObjectUnlockLevel(SafariZone *safari_zone, s32 amount);
 void SafariZone_SetObjectUnlockLevel(SafariZone *safari_zone, u8 level);
-void SafariZone_SetUnlockTime(SafariZone *safari_zone, IGT *igt);
-u32 SafariZone_CheckUnlockWaitPassed(SafariZone *safari_zone, IGT *igt, s32 hours);
+void SafariZone_SetUnlockHalfDays(SafariZone *safari_zone);
+u32 SafariZone_CheckUnlockWaitPassed(SafariZone *safari_zone, s32 waitHalfDays);
+int SafariZone_PointsToNextAreaLevel(SafariZone *safari_zone);
 void SafariZone_SetLinkLeaderFromProfile(SafariZone *safari_zone, PlayerProfile *profile, enum HeapID heapID);
 void SafariZone_GetLinkLeaderToProfile(SafariZone *safari_zone, PlayerProfile *profile);
 u8 SafariZone_GetLinkLeaderGender(SafariZone *safari_zone);

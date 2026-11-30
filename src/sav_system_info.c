@@ -81,32 +81,13 @@ void Save_SysInfo_SetDwcProfileId(SysInfo *sys_info, s32 profileId) {
 
 void Save_SysInfo_RTC_Init(SysInfo_RTC *rtc_info) {
     rtc_info->initialized = TRUE;
-    GF_RTC_CopyDateTime(&rtc_info->date, &rtc_info->time);
+    GF_RTC_CopyDateTime(&rtc_info->date, &rtc_info->time); // date is real; time is the in-game clock mirror
     rtc_info->days_since_nitro_epoch = RTC_ConvertDateToDay(&rtc_info->date);
-    rtc_info->seconds_since_nitro_epoch = RTC_ConvertDateTimeToSecond(&rtc_info->date, &rtc_info->time);
+    rtc_info->seconds_since_nitro_epoch = GF_RTC_RealDateTimeToSec(); // real "adventure start" stamp (Pal Park checks); not the in-game time
     rtc_info->seconds_at_game_clear = 0;
-    rtc_info->penaltyInMinutes = 0;
-}
-
-BOOL Save_SysInfo_RTC_HasPenalty(SysInfo_RTC *rtc_info) {
-    return rtc_info->penaltyInMinutes != 0;
-}
-
-void Save_SysInfo_RTC_DecrementPenalty(SysInfo_RTC *rtc_info, u32 minutes) {
-    if (rtc_info->penaltyInMinutes > 1440) {
-        rtc_info->penaltyInMinutes = 1440;
-    }
-
-    if (rtc_info->penaltyInMinutes < minutes) {
-        rtc_info->penaltyInMinutes = 0;
-        return;
-    }
-
-    rtc_info->penaltyInMinutes -= minutes;
 }
 
 void SysInfoRTC_HandleContinueOnNewConsole(SysInfo_RTC *rtc_info) {
-    rtc_info->penaltyInMinutes = 1440;
-    GF_RTC_CopyDateTime(&rtc_info->date, &rtc_info->time);
+    GF_RTC_CopyDateTime(&rtc_info->date, &rtc_info->time); // date real, time in-game mirror
     rtc_info->days_since_nitro_epoch = RTC_ConvertDateToDay(&rtc_info->date);
 }

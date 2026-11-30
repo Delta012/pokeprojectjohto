@@ -101,8 +101,8 @@ GearPhoneRingManager *GearPhoneRingManager_New(enum HeapID heapID, FieldSystem *
     GearPhoneRingManager *ptr = Heap_Alloc(heapID, sizeof(GearPhoneRingManager));
     MI_CpuClear8(ptr, sizeof(GearPhoneRingManager));
     gearRingingManagerReset(ptr);
-    ptr->callIntervalMinutes = 10;
-    ptr->maxActiveDuration = 30;
+    ptr->callIntervalMinutes = 240; // 4 in-game hours between call attempts = 20 real min (x12 clock)
+    ptr->maxActiveDuration = 360; // in in-game seconds: 360 game s = 30 real s of reaction time
     ptr->randomCallChance = 50;
     ptr->saveData = sys->saveData;
     ptr->pokegearData = SaveData_Pokegear_Get(ptr->saveData);
@@ -145,8 +145,8 @@ void GearPhoneRingManager_SetCallTrigger(GearPhoneRingManager *ptr, u8 callTrigg
 void GearPhoneRingManager_AddMinutes(GearPhoneRingManager *ptr, s32 minutes, BOOL a2) {
     if (!ptr->receivedFirstMinutes) {
         ptr->receivedFirstMinutes = TRUE;
-        if (minutes >= 10) {
-            return;
+        if (minutes >= ptr->callIntervalMinutes) {
+            return; // first batch spans a whole cadence: boot-time anchor jump, not played time
         }
     }
     ptr->elapsedMinutes += minutes;
@@ -156,7 +156,6 @@ void GearPhoneRingManager_AddMinutes(GearPhoneRingManager *ptr, s32 minutes, BOO
 static void GearPhoneRingManager_CheckSafariCalls(GearPhoneRingManager *ptr) {
     SaveVarsFlags *state = Save_VarsFlags_Get(ptr->saveData);
     SafariZone *zone = Save_SafariZone_Get(ptr->saveData);
-    IGT *igt = Save_PlayerData_GetIGTAddr(ptr->saveData);
     u8 var4057 = Save_VarsFlags_GetVar4057(state);
     u8 i;
     for (i = 0; i < 5; i++) {
@@ -169,7 +168,7 @@ static void GearPhoneRingManager_CheckSafariCalls(GearPhoneRingManager *ptr) {
         return;
     }
     if (var4057 == 3) {
-        if (SafariZone_CheckUnlockWaitPassed(zone, igt, 3) == 0) {
+        if (SafariZone_CheckUnlockWaitPassed(zone, 2) == 0) { // every Baoba beat: 1 in-game day (vanilla: 3 IGT h)
             return;
         }
         GearPhoneRingManager_SetCallTrigger(ptr, CALL_TRIGGER_BAOBA_NEXT_TEST, TRUE);
@@ -180,7 +179,8 @@ static void GearPhoneRingManager_CheckSafariCalls(GearPhoneRingManager *ptr) {
         if (!Pokedex_GetNatDexFlag(Save_Pokedex_Get(ptr->saveData))) {
             return;
         }
-        u32 unlockWaitResult = SafariZone_CheckUnlockWaitPassed(zone, igt, 3);
+        // same rule for the later Object Arrangement beats: 1 in-game day per call
+        u32 unlockWaitResult = SafariZone_CheckUnlockWaitPassed(zone, 2);
         if (unlockWaitResult == 0) {
             return;
         }
@@ -210,7 +210,9 @@ void GearPhoneRingManager_HandleTimeAdvance(GearPhoneRingManager *ptr, s64 secon
         ptr->activeTimer = seconds;
     } else {
         int var = seconds - ptr->activeTimer;
-        if (var < 0 || var > ptr->maxActiveDuration || var > 59) {
+        // window is maxActiveDuration in the units fed in (in-game seconds: 360 = 30 real s);
+        // the vanilla `var > 59` cap only existed because vanilla fed mixed RTC seconds
+        if (var < 0 || var > ptr->maxActiveDuration) {
             GearPhoneRingManager_Reset(ptr);
         }
     }

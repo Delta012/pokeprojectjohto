@@ -760,9 +760,6 @@ static const u16 sEggCycleSpecialDates[] = {
 
 static u8 Daycare_GetEggCycleLength(FieldSystem *fieldSystem) {
     int day = Field_GetDay(fieldSystem) + Field_GetMonth(fieldSystem) * 100;
-    if (FieldSystem_HasPenalty(fieldSystem)) {
-        return 255;
-    }
     for (int i = 0; i < NELEMS(sEggCycleSpecialDates); i++) {
         if (day == sEggCycleSpecialDates[i]) {
             return 230;

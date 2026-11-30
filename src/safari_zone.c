@@ -144,19 +144,40 @@ void SafariZone_SetObjectUnlockLevel(SafariZone *safari_zone, u8 level) {
     }
 }
 
-void SafariZone_SetUnlockTime(SafariZone *safari_zone, IGT *igt) {
-    safari_zone->unlockTime = (igt->hours * 60) + igt->minutes;
+// areaLevel units (areaLevels/10) where the object-level boost tiers 1..7 begin;
+// mirrors sObjectLevelBoosts in safari_zone_encounters.c.
+static const u8 sAreaLevelTierUnits[6] = { 1, 5, 10, 15, 20, 25 };
+
+int SafariZone_PointsToNextAreaLevel(SafariZone *safari_zone) {
+    u32 units = safari_zone->area_sets[0].areaLevels[SAFARI_ZONE_AREA_PLAINS] / 10;
+    int i;
+    for (i = 0; i < 6; ++i) {
+        if (units < sAreaLevelTierUnits[i]) {
+            return (sAreaLevelTierUnits[i] - units) * 10;
+        }
+    }
+    return 0; // top tier already reached; run bonuses still accumulate to the 0xFF cap
 }
 
-u32 SafariZone_CheckUnlockWaitPassed(SafariZone *safari_zone, IGT *igt, s32 hours) {
-    u16 minutes = (igt->hours * 60) + igt->minutes;
-    s32 delta = minutes - safari_zone->unlockTime;
+void SafariZone_SetUnlockHalfDays(SafariZone *safari_zone) {
+    // Safari upgrade waits are counted in HALF in-game days: stamp the half-day count (u16
+    // wrap-safe, wraps every 32768 in-game days). Stamped when the dress-up feature unlocks
+    // (scr_seq_0119) and at each later Baoba phone stage, so each wait anchors at that stage.
+    safari_zone->unlockHalfDays = (u16)(GF_GameClock_GetTotalSeconds() / (GAME_CLOCK_SECONDS_PER_DAY / 2));
+}
 
-    if (delta >= hours * 60) {
+u32 SafariZone_CheckUnlockWaitPassed(SafariZone *safari_zone, s32 waitHalfDays) {
+    u32 halfDays = GF_GameClock_GetTotalSeconds() / (GAME_CLOCK_SECONDS_PER_DAY / 2);
+    u16 delta = (u16)(halfDays - safari_zone->unlockHalfDays); // u16 wrap-safe
+
+    // caller passes the upgrade number: upgrade N waits N half in-game days (0.5, 1, 1.5, ...)
+    if (delta >= (u16)waitHalfDays) {
         return 1;
     }
 
-    if (minutes >= 59999) {
+    if (halfDays > 84) {
+        // veteran tier at 42 in-game days (was the IGT 999 h cap guard at 59999 min);
+        // keeps the Baoba "memory loss" branch reachable.
         return 2;
     }
 
@@ -177,7 +198,7 @@ void SafariZone_SetLinkLeaderFromProfile(SafariZone *safari_zone, PlayerProfile 
 
     link_leader->linked = TRUE;
 
-    link_leader->received_timestamp = GF_RTC_DateTimeToSec();
+    link_leader->received_timestamp = GF_RTC_RealDateTimeToSec(); // real timestamp: the expiry below is real 24 h
     link_leader->rtc_offset = OS_GetOwnerRtcOffset();
 }
 
@@ -204,7 +225,7 @@ void SafariZone_DeactivateLinkIfExpired(SafariZone *safari_zone) {
         return;
     }
 
-    if ((24 * 60 * 60) < GF_RTC_DateTimeToSec() - link_leader->received_timestamp) {
+    if ((24 * 60 * 60) < GF_RTC_RealDateTimeToSec() - link_leader->received_timestamp) {
         // It has been 24 hours since the player received the Safari Zone.
         link_leader->linked = FALSE;
         return;

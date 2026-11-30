@@ -46,6 +46,38 @@ static BerryFile *GetBerryFileFromNarc(NARC *narc, s32 fileId, enum HeapID heapI
 static void FreeBerryInfoNarc(NARC *narc);
 static u16 GetBerryAttr(BerryFile *berryFile, enum BerryAttr attr);
 
+// Farm-control multipliers applied to each berry's vanilla stage time, per growth-hour tier
+// (tier values verified from NARC a_0_6_6 itself). Values are PERCENT of vanilla and are applied
+// to the stage time in IN-GAME minutes, so fractional hours work (2 h x 105 % = 2.1 in-game h).
+// At the x12 clock 1 in-game h = 5 real min. A pot needs 4 stage intervals before it bears
+// harvestable berries, e.g. the 24 h tier at 150 %: stage 36 in-game h, harvest after 144 in-game h
+// (6 in-game days) = 12 real h; drain/moisture still run per in-game minute, so long tiers
+// need more watering.
+static const struct {
+    u8 hours;
+    u8 percent;
+} sGrowthTimeTierPercents[] = {
+    { 2, 105 },   // RAZZ, BLUK, NANAB, WEPEAR, PINAP
+    { 3, 110 },   // CHERI, CHESTO, PECHA, RAWST, ASPEAR
+    { 4, 115 },   // LEPPA, ORAN, PERSIM
+    { 5, 120 },   // FIGY, WIKI, MAGO, AGUAV, IAPAPA
+    { 6, 125 },   // CORNN, MAGOST, RABUTA, NOMEL
+    { 8, 130 },   // SITRUS, POMEG, KELPSY, QUALOT, HONDEW, GREPA, TAMATO
+    { 12, 135 },  // LUM
+    { 15, 140 },  // SPELON, PAMTRE, WATMEL, DURIN, BELUE
+    { 18, 145 },  // 17 flavor berries: OCCA PASSHO WACAN RINDO YACHE CHOPLE KEBIA SHUCA COBA PAYAPA TANGA CHARTI KASIB HABAN COLBUR BABIRI CHILAN
+    { 24, 150 },  // 12 special berries: LIECHI GANLON SALAC PETAYA APICOT LANSAT STARF ENIGMA MICLE CUSTAP JABOCA ROWAP
+};
+
+static u8 BerryGrowthTimePercent(u32 hours) {
+    for (unsigned i = 0; i < NELEMS(sGrowthTimeTierPercents); i++) {
+        if (sGrowthTimeTierPercents[i].hours == hours) {
+            return sGrowthTimeTierPercents[i].percent;
+        }
+    }
+    return 100;
+}
+
 BerryGrowthProperties *BerryPots_LoadGrowthProperties(enum HeapID heapID) {
     BerryGrowthProperties *growthProperties;
     NARC *narc;
@@ -83,8 +115,11 @@ static u32 BerryPot_CalcYield(BerryPot *berryPot, BerryGrowthProperties *growthP
     return berryPot->health * growthProperties[berryPot->berryId - 1].yieldMultiplier;
 }
 
+// Minutes here are IN-GAME minutes (1440 per in-game day): the vanilla hour numbers are
+// consumed as stage lengths, multiplied by the farm-control percent of sGrowthTimeTierPercents.
 static u32 CalculateBerryPotGrowthInterval(BerryGrowthProperties *growthProperties, int berryId, int mulch) {
     s32 growthTimeInMinutes = growthProperties[berryId - 1].defaultGrowthTimeInHours * 60;
+    growthTimeInMinutes = (growthTimeInMinutes * BerryGrowthTimePercent(growthProperties[berryId - 1].defaultGrowthTimeInHours)) / 100;
     if (mulch == MULCH_IDX(ITEM_GROWTH_MULCH)) {
         return (growthTimeInMinutes * 3) / 4;
     } else if (mulch == MULCH_IDX(ITEM_DAMP_MULCH)) {
@@ -276,16 +311,6 @@ void BerryPots_UpdateGrowth(BerryPot *berryPots, BerryGrowthProperties *growthPr
             }
         }
     }
-}
-
-void BerryPots_SetBerryDatetime(struct GF_RTC_DateTime *dest, RTCDate srcDate, RTCTime srcTime) {
-    dest->date = srcDate;
-    dest->time = srcTime;
-}
-
-void BerryPots_CopyBerryDatetime(struct GF_RTC_DateTime *datetime, RTCDate *date, RTCTime *time) {
-    *date = datetime->date;
-    *time = datetime->time;
 }
 
 static NARC *GetBerryInfoNarc(enum HeapID heapID) {

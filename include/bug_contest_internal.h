@@ -16,6 +16,10 @@ typedef struct BUGMON {
 
 #define BUGMON_COUNT 10
 
+// Contest window in IN-GAME minutes: 360 in-game min = 6 in-game hours = 30 real min (x12 clock).
+// The countdown script displays these units.
+#define BUG_CONTEST_INGAME_MINUTES 360
+
 typedef struct BugContestantData {
     u8 national;
     u8 day;

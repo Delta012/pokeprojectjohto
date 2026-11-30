@@ -57,7 +57,7 @@ void MigratedPokemon_CopyBoxPokemonToSlot(MigratedPokemon *mon, BoxPokemon *src,
 void MigratedPokemon_RecordMigration(MigratedPokemon *mon, u32 id) {
     int slotIdx = MigratedPokemon_FindSlotIndex(mon, id);
     mon->migrationIds[slotIdx] = id;
-    mon->migrationTimes[slotIdx] = GF_RTC_DateTimeToSec();
+    mon->migrationTimes[slotIdx] = GF_RTC_RealDateTimeToSec(); // real timestamp (calendar semantics)
     s64 rtcOffset = OS_GetOwnerRtcOffset();
     mon->rtcOffsetLow = (u32)rtcOffset;
     mon->rtcOffsetHigh = (u32)(rtcOffset >> 32);

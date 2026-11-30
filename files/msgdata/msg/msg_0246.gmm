@@ -15,7 +15,7 @@
 	</row>
 	<row id="msg_0246_00003" index="3">
 		<attribute name="window_context_name">used</attribute>
-		<language name="English">You still have {STRVAR_1 51, 0, 0} minute(s) left.\nDo you want to finish now?{YESNO 0}</language>
+		<language name="English">You still have {STRVAR_1 51, 0, 0} hour(s) left.\nDo you want to finish now?{YESNO 0}</language>
 	</row>
 	<row id="msg_0246_00004" index="4">
 		<attribute name="window_context_name">used</attribute>
@@ -67,7 +67,7 @@
 	</row>
 	<row id="msg_0246_00015" index="15">
 		<attribute name="window_context_name">used</attribute>
-		<language name="English">The person who gets the strongest bug\nPokémon is the winner.\rYou have 20 minutes.\rIf you run out of Sport Balls, you’re\ndone.\rYou can keep the last Pokémon you\ncatch as your own.\rGo out and catch the strongest\nBug-type Pokémon you can find!\r</language>
+		<language name="English">The person who gets the strongest bug\nPokémon is the winner.\rYou have 6 hours.\rIf you run out of Sport Balls, you’re\ndone.\rYou can keep the last Pokémon you\ncatch as your own.\rGo out and catch the strongest\nBug-type Pokémon you can find!\r</language>
 	</row>
 	<row id="msg_0246_00016" index="16">
 		<attribute name="window_context_name">used</attribute>
@@ -99,7 +99,7 @@
 	</row>
 	<row id="msg_0246_00023" index="23">
 		<attribute name="window_context_name">used</attribute>
-		<language name="English">You still have {STRVAR_1 51, 0, 0} minute(s) left.\nDo you want to finish now? {YESNO 0}</language>
+		<language name="English">You still have {STRVAR_1 51, 0, 0} hour(s) left.\nDo you want to finish now? {YESNO 0}</language>
 	</row>
 	<row id="msg_0246_00024" index="24">
 		<attribute name="window_context_name">garbage</attribute>

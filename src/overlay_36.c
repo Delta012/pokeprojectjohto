@@ -14,6 +14,7 @@
 #include "apricorn_tree.h"
 #include "field_system.h"
 #include "friend_group.h"
+#include "gf_rtc.h"
 #include "heap.h"
 #include "location_backup.h"
 #include "mail.h"
@@ -160,9 +161,10 @@ BOOL ov36_App_MainMenu_SelectOption_Continue_AppExec(OverlayManager *man, int *s
     Sound_ApplyOptionGBSounds(saveData); // saved GB Sounds bit likewise
     Options_SetButtonModeOnMain(saveData, 0);
 
+    GF_GameClock_Start(saveData); // bind the in-game clock before any save-clock consumer runs; seeds pre-clock saves at 10:00
+
     if (!Save_SysInfo_MacAddressIsMine(sys_info) || !Save_SysInfo_RTCOffsetIsMine(sys_info)) {
         SysInfoRTC_HandleContinueOnNewConsole(Save_SysInfo_RTC_Get(saveData));
-        Save_BerryPotRTC_Init(Save_BerryPotRTC_Get(saveData));
         Save_SysInfo_InitFromSystem(sys_info);
         Party_ResetAllShayminToLandForm(SaveArray_Party_Get(saveData));
     }
@@ -186,9 +188,9 @@ static void InitGameStateAfterOakSpeech_Internal(enum HeapID heapID, SaveData *s
     MsgData *friend_names_msgdata;
     String *author_name;
 
+    GF_GameClock_Start(saveData); // seed the in-game clock at 10:00 for a new game, before the save-clock mirrors snapshot
     Save_SysInfo_InitFromSystem(Save_SysInfo_Get(saveData));
     Save_SysInfo_RTC_Init(Save_SysInfo_RTC_Get(saveData));
-    Save_BerryPotRTC_Init(Save_BerryPotRTC_Get(saveData));
     Save_FriendGroup_SetGroupId(Save_FriendGroup_Get(saveData), 1, MTRandom());
     BattleTower_InitSeed(saveData);
 

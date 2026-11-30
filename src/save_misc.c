@@ -18,10 +18,6 @@ void Save_BerryPots_Init(BerryPot *berryPots) {
     }
 }
 
-void Save_BerryPotRTC_Init(struct GF_RTC_DateTime *dateTime) {
-    GF_RTC_CopyDateTime(&dateTime->date, &dateTime->time);
-}
-
 u32 Save_Misc_sizeof(void) {
     return sizeof(SAVE_MISC_DATA);
 }
@@ -32,7 +28,7 @@ void Save_Misc_Init(SAVE_MISC_DATA *saveMiscData) {
     MI_CpuClearFast(saveMiscData, sizeof(SAVE_MISC_DATA));
     ApricornTrees_Init(saveMiscData->apricorn_trees);
     Save_BerryPots_Init(saveMiscData->berry_pots);
-    Save_BerryPotRTC_Init(&saveMiscData->berry_datetime);
+    saveMiscData->berry_clock_seconds = 0; // berry growth re-syncs to the in-game clock when the app opens
     Save_Gymmick_Clear(&saveMiscData->gymmick);
     MI_CpuFill16(saveMiscData->rivalName, EOS, PLAYER_NAME_LENGTH + 1);
     MI_CpuFill8(saveMiscData->phoneRecentCallers, 0xFF, 8);
@@ -66,10 +62,10 @@ BerryPot *Save_BerryPots_Get(SaveData *saveData) {
     return misc->berry_pots;
 }
 
-struct GF_RTC_DateTime *Save_BerryPotRTC_Get(SaveData *saveData) {
+u32 *Save_BerryPotClock_Get(SaveData *saveData) {
     SAVE_MISC_DATA *misc;
     misc = SaveArray_Get(saveData, SAVE_MISC);
-    return &misc->berry_datetime;
+    return &misc->berry_clock_seconds;
 }
 
 Gymmick *Save_GetGymmickPtr(SaveData *saveData) {

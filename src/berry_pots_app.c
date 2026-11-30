@@ -364,7 +364,7 @@ static void BerryPotsApp_InitData(BerryPotsAppData *data) {
     data->stats = Save_GameStats_Get(data->args->launchArgs->savedata);
     data->berryGrowthProperties = BerryPots_LoadGrowthProperties(data->heapID);
     data->berryPots = Save_BerryPots_Get(data->args->launchArgs->savedata);
-    data->berryDatetime = Save_BerryPotRTC_Get(data->args->launchArgs->savedata);
+    data->berryClockSeconds = Save_BerryPotClock_Get(data->args->launchArgs->savedata);
     data->selectedPot = (data->args->itemAction != 0) ? data->args->potIndex : 0;
     BerryPotsApp_ApplyChosenItem(data);
     data->totalBerryQuantity = GetTotalBerryQuantity(data->bag, data->heapID);
@@ -441,7 +441,7 @@ static u32 BerryPotsApp_MainSeq_FadeOut(BerryPotsAppData *data) {
 static u32 BerryPotsApp_MainSeq_SelectPot(BerryPotsAppData *data) {
     u32 nextSeq = BerryPotsApp_HandleSelectPotInput(data);
     if (nextSeq == 2) {
-        BerryPotsApp_UpdateGrowthFromRTC(data, 1);
+        BerryPotsApp_UpdateGrowthFromClock(data, 1);
     }
     return nextSeq;
 }
@@ -805,7 +805,7 @@ static void BerryPotsApp_InitDisplay(BerryPotsAppData *data) {
         break;
     }
 
-    BerryPotsApp_UpdateGrowthFromRTC(data, FALSE);
+    BerryPotsApp_UpdateGrowthFromClock(data, FALSE);
 
     for (int i = 0; i < MAX_BERRY_POT; i++) {
         BerryPotsApp_LoadPlantGfx(data, i);

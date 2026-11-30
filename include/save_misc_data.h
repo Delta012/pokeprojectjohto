@@ -40,7 +40,8 @@ typedef struct BerryPot {
 typedef struct SAVE_MISC_DATA {
     APRICORN_TREE apricorn_trees[MAX_APRICORN_TREE];
     BerryPot berry_pots[MAX_BERRY_POT];
-    struct GF_RTC_DateTime berry_datetime;
+    u32 berry_clock_seconds; // 0x26C: game-clock seconds at last berry growth sync; 0/stale = re-sync without growth
+    u8 berry_dt_filler[24];  // rest of the old GF_RTC_DateTime slot; block layout unchanged
     Gymmick gymmick;
     u16 rivalName[PLAYER_NAME_LENGTH + 1];
     u8 phoneRecentCallers[8]; // 3 chunks of size (4, 2, 2)
@@ -61,14 +62,13 @@ typedef struct SAVE_MISC_DATA {
 } SAVE_MISC_DATA;
 
 void Save_BerryPots_Init(BerryPot *berryPot);
-void Save_BerryPotRTC_Init(struct GF_RTC_DateTime *dateTime);
 u32 Save_Misc_sizeof(void);
 void Save_Misc_Init(SAVE_MISC_DATA *saveMiscData);
 SAVE_MISC_DATA *Save_Misc_Get(SaveData *saveData);
 const SAVE_MISC_DATA *Save_Misc_Const_Get(const SaveData *saveData);
 APRICORN_TREE *Save_FieldApricornTrees_Get(SaveData *saveData);
 BerryPot *Save_BerryPots_Get(SaveData *saveData);
-struct GF_RTC_DateTime *Save_BerryPotRTC_Get(SaveData *saveData);
+u32 *Save_BerryPotClock_Get(SaveData *saveData); // in-game clock stamp used by berry growth sync
 Gymmick *Save_GetGymmickPtr(SaveData *saveData);
 const u16 *Save_Misc_RivalName_Const_Get(const SAVE_MISC_DATA *saveMiscData);
 void Save_Misc_RivalName_Set(SAVE_MISC_DATA *saveMiscData, const String *name);

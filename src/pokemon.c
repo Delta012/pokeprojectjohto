@@ -3600,7 +3600,10 @@ BOOL Mon_CanUseGracidea(Pokemon *mon) {
     BOOL fatefulEncounter = GetMonData(mon, MON_DATA_FATEFUL_ENCOUNTER, NULL);
     GF_RTC_CopyTime(&time);
 
-    if (species == SPECIES_SHAYMIN && form == SHAYMIN_LAND && hp != 0 && fatefulEncounter == TRUE && !(status & MON_STATUS_FRZ_MASK) && (time.hour >= 4 && time.hour < 20)) {
+    if (species == SPECIES_SHAYMIN && form == SHAYMIN_LAND && hp != 0 && fatefulEncounter == TRUE && !(status & MON_STATUS_FRZ_MASK)
+        && (GF_RTC_GetTimeOfDayByHour(time.hour) == RTC_TIMEOFDAY_MORN || GF_RTC_GetTimeOfDayByHour(time.hour) == RTC_TIMEOFDAY_DAY)) {
+        // Gracidea works from the season's morning start until its evening start — the same
+        // boundary at which Party_TryResetShaymin reverts Sky Forme
         return TRUE;
     } else {
         return FALSE;
@@ -3625,12 +3628,17 @@ void Party_ResetAllShayminToLandForm(Party *party) {
 
 BOOL Party_TryResetShaymin(Party *party, int min_max, const RTCTime *time) {
     int hour, minute;
-    if (time->hour >= 20 || time->hour < 4) {
-        hour = time->hour;
-        if (hour < 4) {
+    // vanilla folded the day around fixed 20:00/04:00; here the fold follows the season table's
+    // evening/morning starts (e.g. spring: Sky Forme reverts when the in-game clock hits 17:00)
+    GameClockSeason season = GF_RTC_GetSeason();
+    int evening = GF_RTC_GetPeriodStartHour(season, RTC_TIMEOFDAY_EVE);
+    int morning = GF_RTC_GetPeriodStartHour(season, RTC_TIMEOFDAY_MORN);
+    hour = time->hour;
+    if (hour >= evening || hour < morning) {
+        if (hour < morning) {
             hour += 24;
         }
-        minute = time->minute + 60 * (hour - 20);
+        minute = time->minute + 60 * (hour - evening);
         if (minute < min_max + 1) {
             Party_ResetAllShayminToLandForm(party);
             return TRUE;
@@ -3638,8 +3646,7 @@ BOOL Party_TryResetShaymin(Party *party, int min_max, const RTCTime *time) {
             return FALSE;
         }
     } else {
-        hour = time->hour;
-        minute = time->minute + 60 * (hour - 4);
+        minute = time->minute + 60 * (hour - morning);
         if (minute < min_max) {
             Party_ResetAllShayminToLandForm(party);
             return TRUE;

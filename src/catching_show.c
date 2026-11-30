@@ -67,13 +67,15 @@ void CatchingShow_Start(FieldSystem *fieldSystem) {
     MI_CpuClearFast(&sCatchingShow, sizeof sCatchingShow);
     InitSpeciesData(fieldSystem, &sCatchingShow);
     CatchingShow_ResetStepCount(&sCatchingShow);
-    sCatchingShow.startTime = GF_RTC_DateTimeToSec();
+    sCatchingShow.startTime = GF_GameClock_GetTotalSeconds(); // in-game clock stamp
 }
 
 void CatchingShow_End(FieldSystem *fieldSystem) {
     CatchingShow *catchingShow = &sCatchingShow;
     GameStats *stats = Save_GameStats_Get(fieldSystem->saveData);
-    s64 elapsedTime = GF_RTC_TimeDelta(catchingShow->startTime, GF_RTC_DateTimeToSec());
+    // game-second elapsed / clock rate = real seconds, so the vanilla score formula
+    // (1000 s grace, -2 pts/s) behaves exactly as before at any clock rate
+    s64 elapsedTime = ((s64)GF_GameClock_GetTotalSeconds() - catchingShow->startTime) / GAME_CLOCK_SECONDS_PER_REAL_SECOND;
 
     if (elapsedTime < MAX_TIME_SECONDS) {
         catchingShow->timePoints = ((MAX_TIME_SECONDS - elapsedTime) * POINTS_LOST_PER_SECOND);

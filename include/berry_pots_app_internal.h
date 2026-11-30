@@ -66,7 +66,7 @@ typedef struct BerryPotsAppData {
     Bag *bag;
     GameStats *stats;
     BerryPot *berryPots;
-    struct GF_RTC_DateTime *berryDatetime;
+    u32 *berryClockSeconds; // SAVE_MISC_DATA.berry_clock_seconds (in-game clock stamp)
     BerryGrowthProperties *berryGrowthProperties;
     BerryPotsAppPot pots[MAX_BERRY_POT];
     u16 state70;
@@ -115,7 +115,7 @@ void BerryPotsApp_UpdatePlantSprite(BerryPotsAppData *data, int index);
 void BerryPotsApp_StartWateringCanMove(BerryPotsAppData *data);
 void BerryPotsApp_StartHarvestBerryAnim(BerryPotsAppData *data);
 void BerryPotsApp_FormatMessage(BerryPotsAppData *data, enum BerryPotsAppMessage action, u8 potIndex);
-void BerryPotsApp_UpdateGrowthFromRTC(BerryPotsAppData *data, BOOL startAnims);
+void BerryPotsApp_UpdateGrowthFromClock(BerryPotsAppData *data, BOOL startAnims);
 void BerryPotsApp_RefreshPotData(BerryPotsAppData *data);
 void BerryPotsApp_StartGrowthAnims(BerryPotsAppData *data);
 u32 BerryPotsApp_HandleSelectPotInput(BerryPotsAppData *data);

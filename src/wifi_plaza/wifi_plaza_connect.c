@@ -289,7 +289,7 @@ BOOL WiFiPlazaConnect_Main(OverlayManager *man, int *state) {
             s64 seconds;
             WiFiPlazaConnect_StopWaitingIcon(&work->statusBox);
             GameStats_AddScore(Save_GameStats_Get(work->saveData), SCORE_EVENT_WIFI_PLAZA_ACCESSED);
-            seconds = GF_RTC_DateTimeToSec();
+            seconds = GF_RTC_RealDateTimeToSec(); // real timestamp, checked against 120 real seconds in ScrCmd_CheckPlazaLoginTimeElapsed
             *args->loginTime = seconds;
             args->connected = TRUE;
             (*state)++;

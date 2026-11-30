@@ -33,8 +33,6 @@ void BerryPots_SetPotMulch(BerryPot *berryPots, u32 idx, u32 mulch);
 u16 BerryPots_GetPotYield(BerryPot *berryPots, u32 idx);
 u16 BerryPots_HarvestPot(BerryPot *berryPots, u32 idx);
 void BerryPots_UpdateGrowth(BerryPot *berryPots, BerryGrowthProperties *growthProperties, s32 minutesDelta);
-void BerryPots_SetBerryDatetime(struct GF_RTC_DateTime *dest, RTCDate srcDate, RTCTime srcTime);
-void BerryPots_CopyBerryDatetime(struct GF_RTC_DateTime *datetime, RTCDate *date, RTCTime *time);
 u16 BerryIdToItemId(u16 berryId);
 u16 ItemIdToBerryId(u16 itemId);
 u16 MulchIdToItemId(u16 mulchId);

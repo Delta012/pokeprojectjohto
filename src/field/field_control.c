@@ -840,7 +840,7 @@ static BOOL FieldSystem_UpdateBugContest(FieldSystem *fieldSystem) {
         return FALSE;
     }
 
-    if (bugContest->elapsed_time >= 20) {
+    if (bugContest->elapsed_time >= BUG_CONTEST_INGAME_MINUTES) {
         StartMapSceneScript(fieldSystem, std_bug_contest_time_up, NULL);
         return TRUE;
     }

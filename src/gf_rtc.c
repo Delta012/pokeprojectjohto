@@ -2,7 +2,8 @@
 
 #include "global.h"
 
-#define MAX_SECONDS (3155759999ll)
+#include "sav_system_info.h"
+#include "timer_3.h"
 
 struct GFRtcWork {
     BOOL getDateTimeSuccess;
@@ -17,12 +18,19 @@ struct GFRtcWork {
     // used for rendering photos
     s32 frozenTimeState; // 3: in photo state; 0: normal operation
     RTCTime frozenTime;  // when frozenTimeState is 3, this is the time returned
+
+    RTCTime real_time; // raw hardware time, kept even while the time-of-day is the in-game clock
 };
 
 struct GFRtcWork sRTCWork;
 
+static SysInfo *sGameClockSys;     // set by GF_GameClock_Start; the counter lives inside the save
+static u64 sGameClockStartTicks;   // Timer3 ticks when the clock was bound
+static u64 sGameClockConsumedSecs; // real seconds already folded into game_clock_seconds
+
 static void GF_RTC_GetDateTime(struct GFRtcWork *work);
 static void GF_RTC_UnfreezeTimeInternal(struct GFRtcWork *work);
+static void GF_GameClock_UpdateOnFrame(void);
 
 static inline RTCDate *getDate(struct GFRtcWork *work) {
     return &work->date;
@@ -43,6 +51,7 @@ void GF_InitRTCWork(void) {
 }
 
 void GF_RTC_UpdateOnFrame(void) {
+    GF_GameClock_UpdateOnFrame();
     if (!sRTCWork.getDateTimeLock && ++sRTCWork.getDateTimeSleep > 10) {
         sRTCWork.getDateTimeSleep = 0;
         GF_RTC_GetDateTime(&sRTCWork);
@@ -55,7 +64,10 @@ static void GF_RTC_GetDateTime_Callback(RTCResult result, void *arg) {
     GF_ASSERT(result == RTC_RESULT_SUCCESS);
     work->getDateTimeSuccess = TRUE;
     work->date = work->date_async;
-    work->time = work->time_async;
+    work->real_time = work->time_async; // raw hardware time for GF_RTC_RealDateTimeToSec users
+    if (sGameClockSys == NULL) {
+        work->time = work->time_async; // no clock bound yet (title screen): hardware time still drives the time-of-day
+    }
     work->getDateTimeLock = FALSE;
 }
 
@@ -63,6 +75,56 @@ static void GF_RTC_GetDateTime(struct GFRtcWork *work) {
     work->getDateTimeLock = TRUE;
     work->getDateTimeErrorCode = RTC_GetDateTimeAsync(&work->date_async, &work->time_async, GF_RTC_GetDateTime_Callback, work);
     GF_ASSERT(work->getDateTimeErrorCode == RTC_RESULT_SUCCESS);
+}
+
+void GF_GameClock_Start(SaveData *saveData) {
+    SysInfo *sys_info = Save_SysInfo_Get(saveData);
+
+    if (sys_info->game_clock_seconds == 0) {
+        // never seeded: zero-cleared block (new game) or a save written before the in-game clock existed
+        sys_info->game_clock_seconds = GAME_CLOCK_START_SECONDS;
+    }
+    sGameClockSys = sys_info;
+    sGameClockStartTicks = GetTimer3Ticks();
+    sGameClockConsumedSecs = 0;
+}
+
+static void GF_GameClock_UpdateOnFrame(void) {
+    u64 elapsedSecs;
+
+    if (sGameClockSys == NULL) {
+        return;
+    }
+    // Timer3 counts hardware time even while the game lags, and stops when the CPU halts (sleep/off)
+    elapsedSecs = Timer3TicksToSeconds(GetTimer3Ticks() - sGameClockStartTicks);
+    if (elapsedSecs > sGameClockConsumedSecs) {
+        // 12 in-game seconds per real second: one in-game day (86400 in-game s) passes in 120 real min
+        sGameClockSys->game_clock_seconds += (u32)GAME_CLOCK_SECONDS_PER_REAL_SECOND * (elapsedSecs - sGameClockConsumedSecs);
+        sGameClockConsumedSecs = elapsedSecs;
+    }
+    // The in-game clock drives the time-of-day: decode the counter into the work cache every frame.
+    // In-game seconds land on multiples of 12 except the 10:00 seed.
+    u32 total = sGameClockSys->game_clock_seconds;
+    sRTCWork.time.hour = (total / 3600) % 24;
+    sRTCWork.time.minute = (total / 60) % 60;
+    sRTCWork.time.second = total % 60;
+}
+
+u32 GF_GameClock_GetTotalSeconds(void) {
+    return (sGameClockSys != NULL) ? sGameClockSys->game_clock_seconds : 0;
+}
+
+s64 GF_RTC_RealDateTimeToSec(void) {
+    return RTC_ConvertDateTimeToSecond(getDate(&sRTCWork), &sRTCWork.real_time);
+}
+
+GameClockSeason GF_RTC_GetSeason(void) {
+    static const u8 sSeasonByMonth[12] = {
+        SEASON_WINTER, SEASON_WINTER, SEASON_SPRING, SEASON_SPRING, SEASON_SPRING, SEASON_SUMMER,
+        SEASON_SUMMER, SEASON_SUMMER, SEASON_AUTUMN, SEASON_AUTUMN, SEASON_AUTUMN, SEASON_WINTER,
+    };
+
+    return (GameClockSeason)sSeasonByMonth[getDate(&sRTCWork)->month - 1];
 }
 
 static void GF_RTC_SetAndFreezeTimeInternal(struct GFRtcWork *work, s32 hour, s32 minute) {
@@ -94,10 +156,6 @@ void GF_RTC_CopyDate(RTCDate *date) {
 s32 GF_RTC_TimeToSec(void) {
     RTCTime *time = getTime(&sRTCWork);
     return 60 * time->minute + 3600 * time->hour + time->second;
-}
-
-s64 GF_RTC_DateTimeToSec(void) {
-    return RTC_ConvertDateTimeToSecond(getDate(&sRTCWork), getTime(&sRTCWork));
 }
 
 static inline BOOL IsLeapYear(s32 year) {
@@ -161,36 +219,30 @@ TimeOfDayWildParam GF_RTC_GetTimeOfDayWildParam(void) {
     return GF_RTC_GetTimeOfDayWildParamByHour(time.hour);
 }
 
-TIMEOFDAY GF_RTC_GetTimeOfDayByHour(s32 hour) {
-    static const u8 sTimeOfDayByHour[24] = {
-        RTC_TIMEOFDAY_LATE,
-        RTC_TIMEOFDAY_LATE,
-        RTC_TIMEOFDAY_LATE,
-        RTC_TIMEOFDAY_LATE,
-        RTC_TIMEOFDAY_MORN,
-        RTC_TIMEOFDAY_MORN,
-        RTC_TIMEOFDAY_MORN,
-        RTC_TIMEOFDAY_MORN,
-        RTC_TIMEOFDAY_MORN,
-        RTC_TIMEOFDAY_MORN,
-        RTC_TIMEOFDAY_DAY,
-        RTC_TIMEOFDAY_DAY,
-        RTC_TIMEOFDAY_DAY,
-        RTC_TIMEOFDAY_DAY,
-        RTC_TIMEOFDAY_DAY,
-        RTC_TIMEOFDAY_DAY,
-        RTC_TIMEOFDAY_DAY,
-        RTC_TIMEOFDAY_EVE,
-        RTC_TIMEOFDAY_EVE,
-        RTC_TIMEOFDAY_EVE,
-        RTC_TIMEOFDAY_NITE,
-        RTC_TIMEOFDAY_NITE,
-        RTC_TIMEOFDAY_NITE,
-        RTC_TIMEOFDAY_NITE,
-    };
+// In-game hour -> day period, per real-calendar season (rows = SEASON_* enum).
+// Start included, end excluded: spring morning 5-10 day 10-17 evening 17-20 night 20-5;
+// summer 4/9/19/21; autumn 6/10/18/20; winter 7/11/17/19 (each row wraps night past midnight).
+// RTC_TIMEOFDAY_LATE is no longer produced (the four goal periods replace the vanilla five).
+static const u8 sTimeOfDayBySeasonHour[4][24] = {
+    /* spring */ RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_EVE, RTC_TIMEOFDAY_EVE, RTC_TIMEOFDAY_EVE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE,
+    /* summer */ RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_EVE, RTC_TIMEOFDAY_EVE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE,
+    /* autumn */ RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_EVE, RTC_TIMEOFDAY_EVE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE,
+    /* winter */ RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_MORN, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_DAY, RTC_TIMEOFDAY_EVE, RTC_TIMEOFDAY_EVE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE, RTC_TIMEOFDAY_NITE,
+};
 
+int GF_RTC_GetPeriodStartHour(GameClockSeason season, TIMEOFDAY period) {
+    int hour;
+    for (hour = 0; hour < 24; hour++) {
+        if (sTimeOfDayBySeasonHour[season][hour] == (u8)period) {
+            return hour;
+        }
+    }
+    return 0;
+}
+
+TIMEOFDAY GF_RTC_GetTimeOfDayByHour(s32 hour) {
     GF_ASSERT(hour >= 0 && hour < 24);
-    return (TIMEOFDAY)sTimeOfDayByHour[hour];
+    return (TIMEOFDAY)sTimeOfDayBySeasonHour[GF_RTC_GetSeason()][hour];
 }
 
 TimeOfDayWildParam GF_RTC_GetTimeOfDayWildParamByHour(s32 hour) {
@@ -202,19 +254,6 @@ TimeOfDayWildParam GF_RTC_GetTimeOfDayWildParamByHour(s32 hour) {
         return TIMEOFDAY_WILD_DAY;
     default:
         return TIMEOFDAY_WILD_NITE;
-    }
-}
-
-s64 GF_RTC_TimeDelta(s64 first, s64 last) {
-    RTCDate maxDate = { 99, 12, 31, RTC_WEEK_SUNDAY };
-    RTCTime maxTime = { 23, 59, 59 };
-
-    s64 check = RTC_ConvertDateTimeToSecond(&maxDate, &maxTime);
-    GF_ASSERT(check == MAX_SECONDS);
-    if (first < last) {
-        return last - first;
-    } else {
-        return last + (MAX_SECONDS - first);
     }
 }
 

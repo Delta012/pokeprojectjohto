@@ -139,9 +139,10 @@ BOOL ScrCmd_CheckSafariZoneChallengeCompleted(ScriptContext *ctx) {
     return FALSE;
 }
 
-// Likely used for Safari Zone time-gated upgrades.
+// Reseeds the Safari Zone upgrade wait on the in-game clock (feature/stage unlock moment).
+// Legacy name: the script opcode predates the in-game clock and no longer touches IGT.
 BOOL ScrCmd_UpdateSafariZoneIGT(ScriptContext *ctx) {
     FieldSystem *fieldSystem = ctx->fieldSystem;
-    SafariZone_SetUnlockTime(Save_SafariZone_Get(fieldSystem->saveData), Save_PlayerData_GetIGTAddr(fieldSystem->saveData));
+    SafariZone_SetUnlockHalfDays(Save_SafariZone_Get(fieldSystem->saveData));
     return FALSE;
 }

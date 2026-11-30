@@ -424,9 +424,6 @@ static void SafariDecoration_InitFromArgs(SafariDecoration *decor, SafariDecorat
     }
     decor->args->placedObject = 255;
     decor->timeOfDay = GF_RTC_GetTimeOfDayByHour(Save_SysInfo_RTC_Get(args->saveData)->time.hour);
-    if (decor->timeOfDay == RTC_TIMEOFDAY_LATE) {
-        decor->timeOfDay = RTC_TIMEOFDAY_NITE;
-    }
 }
 
 static void SafariDecoration_SaveResults(SafariDecoration *decor) {

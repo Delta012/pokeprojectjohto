@@ -1536,8 +1536,9 @@ BOOL ScrCmd_BugContestGetTimeLeft(ScriptContext *ctx) {
 
     bugContest = FieldSystem_BugContest_Get(ctx->fieldSystem);
 
-    if (bugContest != 0 && bugContest->elapsed_time < 20) {
-        timeLeft = 20 - bugContest->elapsed_time;
+    if (bugContest != 0 && bugContest->elapsed_time < BUG_CONTEST_INGAME_MINUTES) {
+        timeLeft = BUG_CONTEST_INGAME_MINUTES - bugContest->elapsed_time;
+        timeLeft = (timeLeft + 59) / 60; // dialogue counts in whole in-game hours (6 -> 1)
     }
 
     BufferIntegerAsString(*msgfmt, script_index, timeLeft, 2, PRINTING_MODE_LEFT_ALIGN, 1);
