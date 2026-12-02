@@ -72,5 +72,7 @@
 #define BSCRIPT_VAR_ATTACKER_SHELL_BELL_DAMAGE_DEALT       68
 #define BSCRIPT_VAR_WAITING_BATTLERS                       69
 #define BSCRIPT_VAR_70                                     70
+// NEW: ctx->expDeferred snapshot (1 = Deferred Exp. Mode, apply at battle end)
+#define BSCRIPT_VAR_EXP_DEFERRED                           71
 
 #endif

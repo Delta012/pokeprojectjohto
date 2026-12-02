@@ -60,6 +60,7 @@ static int BattleSystem_GetBattlerIDBySide(BattleSystem *battleSystem, BattleCon
 static void BattlerSetAbility(BattleContext *ctx, u8 battlerID, u8 ability);
 static void BattlerSetItem(BattleContext *ctx, u8 battlerId, u16 item);
 static void BattleScript_CalcEffortValues(Party *party, int slot, u32 species, u32 form);
+static void BattleGrantEffortValuesOnDefeat(BattleSystem *battleSystem, BattleContext *ctx, int foeBattlerId);
 static u32 BattleSystem_CalculateBallShakes(BattleSystem *battleSystem, BattleContext *ctx);
 static s32 GetMonWeight(u16 species);
 static void InitBattleMsgData(BattleContext *ctx, BattleMessageData *msgdata);
@@ -999,6 +1000,13 @@ BOOL BtlCmd_PlayFaintAnimation(BattleSystem *battleSystem, BattleContext *ctx) {
     ctx->battleStatus2 |= MaskOfFlagNo(ctx->battlerIdFainted) << BATTLE_STATUS2_EXP_GAIN_SHIFT;
     ctx->playerActions[ctx->battlerIdFainted].command = CONTROLLER_COMMAND_40;
 
+    // EVs land at the foe's faint moment, options-independent and even for
+    // mons already fainted; same battle-type mask as exp.
+    if ((BattleSystem_GetOpponentData(battleSystem, ctx->battlerIdFainted)->battlerType & BATTLER_TYPE_IS_ENEMY)
+        && !(BattleSystem_GetBattleType(battleSystem) & (BATTLE_TYPE_LINK | BATTLE_TYPE_SAFARI | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_PAL_PARK | BATTLE_TYPE_BUG_CONTEST))) {
+        BattleGrantEffortValuesOnDefeat(battleSystem, ctx, ctx->battlerIdFainted);
+    }
+
     InitFaintedWork(battleSystem, ctx, ctx->battlerIdFainted);
 
     return FALSE;
@@ -1219,6 +1227,108 @@ BOOL BtlCmd_CalcCrit(BattleSystem *battleSystem, BattleContext *ctx) {
     return FALSE;
 }
 
+// NEW: integer sqrt for the exp formula; caller keeps n <= 44100 * 2^46, so
+// the root fits in u32.
+static u32 BattleExpISqrt(u64 n) {
+    u64 root = 0;
+    u64 bit = (u64)1 << 60;
+
+    while (bit > n) {
+        bit >>= 2;
+    }
+    while (bit) {
+        if (n >= root + bit) {
+            n -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+
+    return (u32)root;
+}
+
+// NEW: one party Pokemon's exp from one defeated or caught foe:
+// EXP = floor(((b*L/5) * a * (1/s) * ((2L+10)/(L+Lp+10))^2.5 + 1) * e).
+// All-integer fixed point: with N = 2L+10 and D = L+Lp+10,
+// x^2.5 = N^2 * sqrt(N*D) / D^3, so the only irrational step is
+// isqrt(N*D*2^46), scale 2^23: total error stays under 0.005, the only floor
+// is the last one, and the u64 chain cannot overflow (worst 1.2e19 < 2^64).
+// b: foe base yield, L: foe level, Lp: gaining mon's level; a: 6/5 for
+// trainer-owned foes, 5/5 otherwise; split: 1 participants, 2 the rest;
+// eNum/10: Lucky Egg factor (13 while it is in the bag, else 10).
+static u32 BattleCalcFoeExp(u32 baseExp, u32 foeLevel, u32 monLevel, BOOL trainerOwned, u32 split, u32 eNum) {
+    u64 n = 2 * (u64)foeLevel + 10;
+    u64 d = (u64)foeLevel + monLevel + 10;
+    // (b * L * a * s^-1) * x^2.5 at fixed-point scale 2^23
+    u64 scaled = (u64)baseExp * foeLevel * (trainerOwned ? 6 : 5) * n * n * BattleExpISqrt(n * d * ((u64)1 << 46))
+               / ((u64)25 * split * d * d * d);
+    // (+1) then the Lucky Egg factor, one final floor
+    u64 result = (u64)eNum * (scaled + ((u64)1 << 23)) / ((u64)10 << 23);
+
+    return (u32)result;
+}
+
+// NEW: at a foe's defeat (or catch) bank every earner's share into
+// ctx->pendingExp: participants s = 1, the rest only with Exp. Share on
+// (s = 2); egg / fainted / level-100 skip. Judging at this moment means a
+// Pokemon keeps what it earned no matter what happens to it afterwards.
+static void BattleAccumulatePendingExp(BattleSystem *battleSystem, BattleContext *ctx, int foeBattlerId, BOOL trainerOwned) {
+    Party *party = BattleSystem_GetParty(battleSystem, BATTLER_PLAYER);
+    u32 side = (foeBattlerId >> 1) & 1; // party-slot mask paired with this foe battler
+    u32 foeLevel = ctx->battleMons[foeBattlerId].level;
+    u32 baseExp = GetMonBaseStat(ctx->battleMons[foeBattlerId].species, BASE_EXP_YIELD);
+    // Lucky Egg in the bag gives e = 1.3; read live, the bag changes between
+    // battles (never during one).
+    u32 eNum = Bag_HasItem(battleSystem->bag, ITEM_LUCKY_EGG, 1, HEAP_ID_BATTLE) ? 13 : 10;
+    u32 slot;
+
+    for (slot = 0; slot < Party_GetCount(party); slot++) {
+        Pokemon *mon = Party_GetMonByIndex(party, slot);
+        u32 monLevel = GetMonData(mon, MON_DATA_LEVEL, NULL);
+        u32 split;
+
+        if (GetMonData(mon, MON_DATA_IS_EGG, NULL)) {
+            continue;
+        }
+        if (!GetMonData(mon, MON_DATA_HP, NULL)) {
+            continue;
+        }
+        if (monLevel == 100) {
+            continue; // level 100 earns no exp
+        }
+        if (ctx->expEarnFlags[side] & MaskOfFlagNo(slot)) {
+            split = 1;
+        } else if (ctx->expShareOn) {
+            split = 2;
+        } else {
+            continue; // Exp. Share option Off: participants only
+        }
+
+        ctx->pendingExp[slot] += BattleCalcFoeExp(baseExp, foeLevel, monLevel, trainerOwned, split, eNum);
+    }
+}
+
+// NEW: the defeated foe's EVs go out at that moment: every party slot that
+// ever participated (expEarnFlags) plus any Power Share holder; fainted and
+// level-100 mons earn too. Amounts, Pokerus/Macho/Power-item boosts and caps
+// stay vanilla inside BattleScript_CalcEffortValues.
+static void BattleGrantEffortValuesOnDefeat(BattleSystem *battleSystem, BattleContext *ctx, int foeBattlerId) {
+    Party *party = BattleSystem_GetParty(battleSystem, BATTLER_PLAYER);
+    u32 side = (foeBattlerId >> 1) & 1;
+    u32 slot;
+
+    for (slot = 0; slot < Party_GetCount(party); slot++) {
+        Pokemon *mon = Party_GetMonByIndex(party, slot);
+        BOOL powerShare = GetItemAttr(GetMonData(mon, MON_DATA_HELD_ITEM, NULL), ITEMATTR_HOLD_EFFECT, HEAP_ID_BATTLE) == HOLD_EFFECT_POWER_SHARE;
+        if (!(ctx->expEarnFlags[side] & MaskOfFlagNo(slot)) && !powerShare) {
+            continue;
+        }
+        BattleScript_CalcEffortValues(party, slot, ctx->battleMons[foeBattlerId].species, ctx->battleMons[foeBattlerId].form);
+    }
+}
+
 BOOL BtlCmd_CalcExpGain(BattleSystem *battleSystem, BattleContext *ctx) {
     int adrs;
     u32 battleType = BattleSystem_GetBattleType(battleSystem);
@@ -1228,41 +1338,14 @@ BOOL BtlCmd_CalcExpGain(BattleSystem *battleSystem, BattleContext *ctx) {
 
     adrs = BattleScriptReadWord(ctx);
 
-    if ((opponentData->battlerType & BATTLER_TYPE_IS_ENEMY) && !(battleType & (BATTLE_TYPE_LINK | BATTLE_TYPE_SAFARI | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_PAL_PARK))) {
-        int expMonsCnt = 0;
-        int expShareMonsCnt = 0;
-        u16 totalExp;
-        u16 itemNo;
-        Pokemon *mon;
-        for (int i = 0; i < Party_GetCount(BattleSystem_GetParty(battleSystem, 0)); i++) {
-            mon = BattleSystem_GetPartyMon(battleSystem, 0, i);
-            if (GetMonData(mon, MON_DATA_SPECIES, 0) && GetMonData(mon, MON_DATA_HP, 0)) {
-                if (ctx->expEarnFlags[(ctx->battlerIdFainted >> 1) & 1] & MaskOfFlagNo(i)) {
-                    expMonsCnt++;
-                }
-                itemNo = GetMonData(mon, MON_DATA_HELD_ITEM, 0);
-                if (GetItemVar(ctx, itemNo, ITEM_VAR_HOLD_EFFECT) == HOLD_EFFECT_EXP_SHARE) {
-                    expShareMonsCnt++;
-                }
-            }
-        }
-        totalExp = GetMonBaseStat(ctx->battleMons[ctx->battlerIdFainted].species, BASE_EXP_YIELD);
-        totalExp = (totalExp * ctx->battleMons[ctx->battlerIdFainted].level) / 7;
-        if (expShareMonsCnt) {
-            ctx->gainedExp = (totalExp / 2) / expMonsCnt;
-            if (ctx->gainedExp == 0) {
-                ctx->gainedExp = 1;
-            }
-            ctx->partyGainedExp = (totalExp / 2) / expShareMonsCnt;
-            if (ctx->partyGainedExp == 0) {
-                ctx->partyGainedExp = 1;
-            }
-        } else {
-            ctx->gainedExp = totalExp / expMonsCnt;
-            if (ctx->gainedExp == 0) {
-                ctx->gainedExp = 1;
-            }
-            ctx->partyGainedExp = 0;
+    // the player earns only when an enemy battler went down, never in
+    // link/safari/frontier/pal-park/bug-contest battles.
+    if ((opponentData->battlerType & BATTLER_TYPE_IS_ENEMY) && !(battleType & (BATTLE_TYPE_LINK | BATTLE_TYPE_SAFARI | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_PAL_PARK | BATTLE_TYPE_BUG_CONTEST))) {
+        BattleAccumulatePendingExp(battleSystem, ctx, ctx->battlerIdFainted, battleType & BATTLE_TYPE_TRAINER);
+        if (ctx->expDeferred) {
+            // Deferred Exp. Mode: banked above; the battle-win subscript
+            // applies everything once instead.
+            BattleScriptIncrementPointer(ctx, adrs);
         }
     } else {
         BattleScriptIncrementPointer(ctx, adrs);
@@ -1292,6 +1375,7 @@ BOOL BtlCmd_StartGetExpTask(BattleSystem *battleSystem, BattleContext *ctx) {
     ctx->getterWork->ctx = ctx;
     ctx->getterWork->state = 0;
     ctx->getterWork->tempData[DATA_GET_EXP_PARTY_SLOT] = 0;
+    ctx->getterWork->expParent = NULL;
 
     SysTask_CreateOnMainQueue(Task_GetExp, ctx->getterWork, 0);
 
@@ -1459,6 +1543,7 @@ BOOL BtlCmd_StartCatchMonTask(BattleSystem *battleSystem, BattleContext *ctx) {
     ctx->getterWork->state = 0;
     ctx->getterWork->captureType = captureType;
     ctx->getterWork->ballID = ItemToBallId(ctx->itemTemp);
+    ctx->getterWork->expWork = NULL;
 
     SysTask_CreateOnMainQueue(Task_GetPokemon, ctx->getterWork, 0);
 
@@ -5931,6 +6016,8 @@ static void *BattleScriptGetVarPointer(BattleSystem *battleSystem, BattleContext
         return &ctx->battlersOnField;
     case BSCRIPT_VAR_70:
         return &battleSystem->linkVersionMismatch;
+    case BSCRIPT_VAR_EXP_DEFERRED: // NEW: Deferred Exp. Mode snapshot
+        return &ctx->expDeferred;
     }
 
     return NULL;
@@ -5995,30 +6082,40 @@ static void Task_GetExp(SysTask *task, void *inData) {
     GetterWork *data = inData;
     Pokemon *mon;
     BattleMessage msg;
-    int side;
     int expBattler;
     MsgData *msgLoader;
     u32 battleType;
-    u16 item;
-    int itemEffect;
 
     msgLoader = BattleSystem_GetMessageLoader(data->battleSystem);
     battleType = BattleSystem_GetBattleType(data->battleSystem);
-    side = (data->ctx->battlerIdFainted >> 1) & 1; // Get side of fainted mon (left or right)
     expBattler = 0;
 
-    // Figure out which mon we're working on
+    // Pick the next party slot with banked exp; the amount and its
+    // exclusions were fixed at the defeat moment, not here.
     for (slot = data->tempData[DATA_GET_EXP_PARTY_SLOT]; slot < BattleSystem_GetPartySize(data->battleSystem, expBattler); slot++) {
-        mon = BattleSystem_GetPartyMon(data->battleSystem, expBattler, slot);
-        item = GetMonData(mon, MON_DATA_HELD_ITEM, NULL);
-        itemEffect = GetItemAttr(item, ITEM_VAR_HOLD_EFFECT, HEAP_ID_BATTLE);
-
-        if (itemEffect == HOLD_EFFECT_EXP_SHARE || (data->ctx->expEarnFlags[side] & MaskOfFlagNo(slot))) {
+        if (data->ctx->pendingExp[slot]) {
             break;
         }
     }
 
+    if (slot < BattleSystem_GetPartySize(data->battleSystem, expBattler)) {
+        mon = BattleSystem_GetPartyMon(data->battleSystem, expBattler, slot);
+    }
+
     if (slot == BattleSystem_GetPartySize(data->battleSystem, expBattler)) {
+        // No earners left. Play the wild-win jingle inline: a state hop
+        // would never reach DONE (this prologue re-runs every tick and would
+        // re-arm the state). Mask-excluded battles never play it.
+        if (!(battleType & BATTLE_TYPE_TRAINER)
+            && !(battleType & (BATTLE_TYPE_NO_EXP | BATTLE_TYPE_BUG_CONTEST))
+            && data->ctx->battleMons[BATTLER_ENEMY].hp
+                    + data->ctx->battleMons[BATTLER_ENEMY2].hp
+                == 0
+            && !data->ctx->victoryMusicPlayed) {
+            PlayBGM(SEQ_GS_WIN2);
+            data->ctx->victoryMusicPlayed = TRUE;
+            BattleSystem_SetCriticalHpMusicFlag(data->battleSystem, CRITICAL_MUSIC_OFF);
+        }
         data->state = STATE_GET_EXP_DONE;
     } else if ((battleType & BATTLE_TYPE_DOUBLES)
         && !(battleType & BATTLE_TYPE_AI)
@@ -6028,9 +6125,6 @@ static void Task_GetExp(SysTask *task, void *inData) {
 
     switch (data->state) {
     case STATE_GET_EXP_START:
-        item = GetMonData(mon, MON_DATA_HELD_ITEM, NULL);
-        itemEffect = GetItemAttr(item, ITEM_VAR_HOLD_EFFECT, HEAP_ID_BATTLE);
-
         // Declare victory if all wild mons have been defeated
         if (!(battleType & BATTLE_TYPE_TRAINER)
             && data->ctx->battleMons[BATTLER_ENEMY].hp
@@ -6043,64 +6137,30 @@ static void Task_GetExp(SysTask *task, void *inData) {
             BattleSystem_SetCriticalHpMusicFlag(data->battleSystem, CRITICAL_MUSIC_OFF);
         }
 
-        u32 totalExp = 0;
+        // The banked share is applied here as-is: no per-holder multipliers
+        // (trainer, trade, language, Lucky Egg-as-held-item) survive; a
+        // Pokemon that earned before it fainted still gets its exp.
+        u32 totalExp = data->ctx->pendingExp[slot];
+
         // "{0} gained {1} Exp. Points!"
         msg.id = msg_0197_00001;
 
-        if (GetMonData(mon, MON_DATA_HP, NULL) && GetMonData(mon, MON_DATA_LEVEL, NULL) != 100) {
-            if (data->ctx->expEarnFlags[side] & MaskOfFlagNo(slot)) {
-                totalExp = data->ctx->gainedExp;
-            }
+        u32 newExp = GetMonData(mon, MON_DATA_EXPERIENCE, NULL);
+        data->tempData[DATA_GET_EXP_PREV_PROGRESS_TO_NEXT_LEVEL] = newExp - GetMonBaseExperienceAtCurrentLevel(mon);
+        newExp += totalExp;
 
-            if (itemEffect == HOLD_EFFECT_EXP_SHARE) {
-                totalExp += data->ctx->partyGainedExp;
-            }
-
-            if (itemEffect == HOLD_EFFECT_EXP_UP) {
-                totalExp = totalExp * 150 / 100;
-            }
-
-            if (battleType & BATTLE_TYPE_TRAINER) {
-                totalExp = totalExp * 150 / 100;
-            }
-
-            if (!BattleSystem_IsPlayerOT(data->battleSystem, mon)) {
-                if (GetMonData(mon, MON_DATA_LANGUAGE, NULL) != gGameLanguage) {
-                    totalExp = totalExp * 170 / 100;
-                } else {
-                    totalExp = totalExp * 150 / 100;
-                }
-                // "{0} gained a boosted {1} Exp. Points!"
-                msg.id = msg_0197_00002;
-            }
-
-            u32 newExp = GetMonData(mon, MON_DATA_EXPERIENCE, NULL);
-            data->tempData[DATA_GET_EXP_PREV_PROGRESS_TO_NEXT_LEVEL] = newExp - GetMonBaseExperienceAtCurrentLevel(mon);
-            newExp += totalExp;
-
-            if (slot == data->ctx->selectedMonIndex[expBattler]) {
-                data->ctx->battleMons[expBattler].exp = newExp;
-            }
-
-            SetMonData(mon, MON_DATA_EXPERIENCE, &newExp);
-
-            BattleScript_CalcEffortValues(BattleSystem_GetParty(data->battleSystem, expBattler),
-                slot,
-                data->ctx->battleMons[data->ctx->battlerIdFainted].species,
-                data->ctx->battleMons[data->ctx->battlerIdFainted].form);
+        if (slot == data->ctx->selectedMonIndex[expBattler]) {
+            data->ctx->battleMons[expBattler].exp = newExp;
         }
 
-        if (totalExp) {
-            msg.tag = TAG_NICKNAME_NUM;
-            msg.param[0] = expBattler | (slot << 8);
-            msg.param[1] = totalExp;
-            data->tempData[DATA_GET_EXP_PRINTER_ID] = BattleSystem_PrintBattleMessage(data->battleSystem, msgLoader, &msg, BattleSystem_GetTextFrameDelay(data->battleSystem));
-            data->tempData[DATA_GET_EXP_FRAME_COUNTER] = 7;
-            data->state++;
-        } else {
-            data->state = STATE_GET_EXP_CHECK_DONE;
-        }
+        SetMonData(mon, MON_DATA_EXPERIENCE, &newExp);
 
+        msg.tag = TAG_NICKNAME_NUM;
+        msg.param[0] = expBattler | (slot << 8);
+        msg.param[1] = totalExp;
+        data->tempData[DATA_GET_EXP_PRINTER_ID] = BattleSystem_PrintBattleMessage(data->battleSystem, msgLoader, &msg, BattleSystem_GetTextFrameDelay(data->battleSystem));
+        data->tempData[DATA_GET_EXP_FRAME_COUNTER] = 7;
+        data->state++;
         break;
 
     case STATE_GET_EXP_WAIT_MESSAGE_PRINT:
@@ -6472,13 +6532,19 @@ static void Task_GetExp(SysTask *task, void *inData) {
         break;
 
     case STATE_GET_EXP_CHECK_DONE:
-        data->ctx->expEarnFlags[side] &= (MaskOfFlagNo(slot) ^ 0xFFFFFFFF); // this mon is done
+        // Clear only now: the pick loop re-finds the current slot while its
+        // level-up/move-learn chain runs, and needs its mon left intact.
+        data->ctx->pendingExp[slot] = 0;
         data->tempData[DATA_GET_EXP_PARTY_SLOT] = slot + 1;
         data->state = STATE_GET_EXP_START; // go back to the top and get the next mon
         break;
 
     case STATE_GET_EXP_DONE:
-        data->ctx->getterWork = NULL;
+        if (data->expParent) { // nested in the catch flow: ctx->getterWork belongs to the catch task
+            data->expParent->expWork = NULL;
+        } else {
+            data->ctx->getterWork = NULL;
+        }
         Heap_Free(inData);
         SysTask_Destroy(task);
         break;
@@ -6614,6 +6680,8 @@ enum {
     STATE_GET_POKEMON_BREAK_OUT_MESSAGE,
     STATE_GET_POKEMON_DONE_BREAK_OUT,
     STATE_GET_POKEMON_DONE_CAUGHT,
+    STATE_GET_POKEMON_GET_EXP, // NEW: run the exp getter right after "Gotcha!"
+    STATE_GET_POKEMON_GET_EXP_WAIT,
 };
 
 enum {
@@ -6781,8 +6849,37 @@ static void Task_GetPokemon(SysTask *task, void *inData) {
         break;
     case STATE_GET_POKEMON_BALL_FADE:
         if (!TextPrinterCheckActive(data->tempData[DATA_GET_POKEMON_PRINTER_ID])) { // Wait for the text box to finish printing.
-            data->state = STATE_GET_POKEMON_CHECK_MON_DATA;
+            // The caught Pokemon counts as the defeated one for the exp
+            // formula; both Exp. Modes award it right here, after the
+            // "Gotcha!" message and before the dex/nickname prompts. Safari
+            // and the Bug-Catching Contest give no exp.
+            if (data->captureType == CAPTURE_NORMAL
+                && !(BattleSystem_GetBattleType(data->battleSystem) & (BATTLE_TYPE_NO_EXP | BATTLE_TYPE_BUG_CONTEST))) {
+                data->state = STATE_GET_POKEMON_GET_EXP;
+            } else {
+                data->state = STATE_GET_POKEMON_CHECK_MON_DATA;
+            }
             BallThrow_SetBallAnimation(data->ballData, BALL_ANIM_FADE);
+        }
+        break;
+    case STATE_GET_POKEMON_GET_EXP:
+        if (!BallThrow_IsBallAnimationPlaying(data->ballData, BALL_ANIM_FADE)) {
+            // Bank exp for the caught mon (wild: a = 1) and run the getter
+            // nested through expWork/expParent (catch work owns ctx->getterWork).
+            BattleAccumulatePendingExp(data->battleSystem, data->ctx, battlerId, FALSE);
+            data->expWork = (GetterWork *)Heap_Alloc(HEAP_ID_BATTLE, sizeof(GetterWork));
+            data->expWork->battleSystem = data->battleSystem;
+            data->expWork->ctx = data->ctx;
+            data->expWork->state = 0;
+            data->expWork->tempData[DATA_GET_EXP_PARTY_SLOT] = 0;
+            data->expWork->expParent = data;
+            SysTask_CreateOnMainQueue(Task_GetExp, data->expWork, 0);
+            data->state = STATE_GET_POKEMON_GET_EXP_WAIT;
+        }
+        break;
+    case STATE_GET_POKEMON_GET_EXP_WAIT:
+        if (data->expWork == NULL) { // the nested getter finished and unlinked itself
+            data->state = STATE_GET_POKEMON_CHECK_MON_DATA;
         }
         break;
     case STATE_GET_POKEMON_CHECK_MON_DATA:

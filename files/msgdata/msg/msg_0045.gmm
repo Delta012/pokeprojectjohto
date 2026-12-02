@@ -282,11 +282,11 @@
 	</row>
 	<row id="msg_0045_00070" index="70">
 		<attribute name="window_context_name">used</attribute>
-		<language name="English">Exp Share</language>
+		<language name="English">Exp. Share</language>
 	</row>
 	<row id="msg_0045_00071" index="71">
 		<attribute name="window_context_name">used</attribute>
-		<language name="English">Exp Mode</language>
+		<language name="English">Exp. Mode</language>
 	</row>
 	<row id="msg_0045_00072" index="72">
 		<attribute name="window_context_name">used</attribute>

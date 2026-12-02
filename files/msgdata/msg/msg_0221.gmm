@@ -888,7 +888,7 @@
 	</row>
 	<row id="msg_0221_00216" index="216">
 		<attribute name="window_context_name">used</attribute>
-		<language name="English">An item to be held by a Pokémon.\nThe holder gets a share of a battle’s\nExp. Points without battling.</language>
+		<language name="English">An item to be held by a Pokémon. The holder gets Effort Values without battling.</language>
 	</row>
 	<row id="msg_0221_00217" index="217">
 		<attribute name="window_context_name">used</attribute>
@@ -948,7 +948,7 @@
 	</row>
 	<row id="msg_0221_00231" index="231">
 		<attribute name="window_context_name">used</attribute>
-		<language name="English">An item to be held by a Pokémon.\nIt is an egg filled with happiness that\nearns extra Exp. Points in battle.</language>
+		<language name="English">An egg filled with happiness that earns extra Exp. Points in battle.</language>
 	</row>
 	<row id="msg_0221_00232" index="232">
 		<attribute name="window_context_name">used</attribute>

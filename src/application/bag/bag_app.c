@@ -52,6 +52,12 @@
 // Bag application: entry points, input states, item actions (use, trash, register, give, sell),
 // sub-screen layouts, 3D bag model and camera, windows.
 
+// NEW: item-description capacity in u16 chars; ReadMsgDataIntoString drops a
+// message whole that exceeds a String's maxsize, so this is the bag's hard
+// description limit. The slack is room for the CHAR_LFs the wrap inserts.
+#define DESC_TEXT_MAXLEN 0x190
+#define DESC_WRAP_SLACK 0x40
+
 // columns of the cursor navigation tables: the button or slot reached by each direction
 enum BagAppNavDirection {
     BAG_NAV_UP,
@@ -129,6 +135,9 @@ static void BagApp_SetPocketPositionFromButton(BagApp *app, s32 button);
 static BOOL BagApp_ShouldMoveCursorToButton(BagApp *app, s32 button);
 static s32 BagApp_GetCursorItemId(BagApp *app);
 static void BagApp_PrintCursorDescription(BagApp *app);
+static u16 BagApp_WrapDescText(String *dstString, String *srcString);
+static void BagApp_RefreshDesc(BagApp *app);
+static void BagApp_UpdateDescScroll(BagApp *app);
 static int BagApp_State_HandleInput(BagApp *app);
 static int BagApp_State_OpenItemMenu(BagApp *app);
 static int BagApp_State_ChangePage(BagApp *app, int direction);
@@ -252,6 +261,11 @@ BOOL Bag_Init(OverlayManager *man, int *state) {
     GF_TouchpadResetSampling();
     GF_TouchpadStartSampling(4);
     BagApp_AddWindows(app);
+    // NEW: desc buffers — descVisible holds the raw message then the
+    // printed slice, descText the wrapped text (slack for inserted CHAR_LFs)
+    app->descText = String_New(DESC_TEXT_MAXLEN + DESC_WRAP_SLACK, HEAP_ID_6);
+    app->descVisible = String_New(DESC_TEXT_MAXLEN, HEAP_ID_6);
+    app->descScratch = Heap_Alloc(HEAP_ID_6, 32 * 4 * 56); // 4bpp, 256x56 px; written only by full snapshots
     TextFlags_SetCanTouchSpeedUpPrint(TRUE);
     BagApp_LoadUnusedStrings(app);
     BagApp_FillBg3TileRows13And14(app);
@@ -430,6 +444,7 @@ BOOL Bag_Main(OverlayManager *man, int *state) {
         }
         break;
     }
+    BagApp_UpdateDescScroll(app);
     BagApp_TickSprites(app);
     SpriteSystem_DrawSprites(app->spriteManager);
     BagApp_Draw3D(app);
@@ -453,6 +468,9 @@ BOOL Bag_Exit(OverlayManager *man, int *state) {
     BagApp_FreeUnusedStrings(app);
     BagApp_FreeQuantityTemplates(app);
     BagApp_FreeItemNameStrings(app);
+    String_Delete(app->descText);
+    String_Delete(app->descVisible);
+    Heap_Free(app->descScratch);
     String_Delete(app->msgBuf);
     DestroyMsgData(app->moveNamesMsgData);
     DestroyMsgData(app->itemNamesMsgData);
@@ -3078,12 +3096,14 @@ static void BagApp_SetBagModelPocketAnim(BagApp *app) {
 static void BagApp_AddWindows(BagApp *app) {
     int i;
 
-    AddWindowParameterized(app->bgConfig, &app->windows[0], GF_BG_LYR_MAIN_1, 0, 0x12, 0x20, 6, 4, 1);
-    AddWindowParameterized(app->bgConfig, &app->windows[1], GF_BG_LYR_MAIN_1, 0, 0xD, 0x20, 4, 4, 0xC1);
+    AddWindowParameterized(app->bgConfig, &app->windows[0], GF_BG_LYR_MAIN_1, 0, 0x11, 0x20, 7, 4, 1);
+    // the 7-row desc window needs 224 tiles, so the other MAIN_1 windows got
+    // fresh non-overlapping baseTiles (desc 1..224)
+    AddWindowParameterized(app->bgConfig, &app->windows[1], GF_BG_LYR_MAIN_1, 0, 0xD, 0x20, 4, 4, 0x13D);
     AddWindowParameterized(app->bgConfig, &app->windows[2], GF_BG_LYR_SUB_0, 2, 1, 0x1B, 2, 0xB, 1);
     AddWindowParameterized(app->bgConfig, &app->windows[3], GF_BG_LYR_SUB_0, 2, 1, 0x1B, 4, 0xB, 0x53);
-    AddWindowParameterized(app->bgConfig, &app->windows[4], GF_BG_LYR_MAIN_1, 0x13, 0xD, 0xC, 4, 4, 0xDB);
-    AddWindowParameterized(app->bgConfig, &app->windows[5], GF_BG_LYR_MAIN_1, 1, 0xC, 0xB, 4, 4, 0x12B);
+    AddWindowParameterized(app->bgConfig, &app->windows[4], GF_BG_LYR_MAIN_1, 0x13, 0xD, 0xC, 4, 4, 0xE1);
+    AddWindowParameterized(app->bgConfig, &app->windows[5], GF_BG_LYR_MAIN_1, 1, 0xC, 0xB, 4, 4, 0x111);
     AddWindowParameterized(app->bgConfig, &app->windows[6], GF_BG_LYR_SUB_0, 0xA, 0x15, 7, 2, 0xB, 0x37);
     FillWindowPixelBuffer(&app->windows[6], 0);
     AddWindowParameterized(app->bgConfig, &app->windows[7], GF_BG_LYR_SUB_0, 0x18, 0x15, 7, 2, 0xB, 0x45);
@@ -3233,17 +3253,174 @@ void BagApp_BufferSlotItemNamePlural(BagApp *app, u32 slot, u32 fieldIdx) {
     BufferItemNamePlural(app->msgFormat, fieldIdx, itemId);
 }
 
-void BagApp_PrintItemDescription(BagApp *app, u16 itemId) {
-    String *string;
+// The description window (windows[0]) is 32x7 tiles = 56 px: an 8 px
+// transparent band on top, then 3 text lines of 16 px. Text starts at x=20
+// and the wrap width mirrors that air on the right edge (as the options band
+// does with its x=4 start). Descriptions word-wrap, then scroll a line at a
+// time.
+#define DESC_TEXT_WIDTH_PX (32 * 8 - 2 * 20)
+#define DESC_WINDOW_WIDTH_PX (32 * 8)
+#define DESC_TEXT_HEIGHT_PX (7 * 8)
+#define DESC_DEAD_BAND_PX 8 // always-transparent top band (printed text starts below it)
+#define DESC_SLIDE_BAND_PX 16 // during slides rows 0..15 are wiped: lines vanish at screen y=152, 8 px lower than the text top
+#define DESC_LINE_MAX 3             // lines on screen at rest
+#define DESC_SCROLL_PX 16           // one line height, stepped 1 px/frame
+#define DESC_SCROLL_FRAMES 30       // per three-line view, ~0.5 s
+#define DESC_SCROLL_RESET_FRAMES 60 // the last view holds ~1 s before resetting
 
-    if (itemId != 0xFFFF) {
-        string = String_New(0x82, HEAP_ID_6);
-        GetItemDescIntoString(string, itemId, HEAP_ID_6);
-    } else {
-        string = NewString_ReadMsgData(app->msgData, msg_0010_00097);
+// Wraps whole words like the settings help band: breaks land on spaces only
+// (the space at a break becomes the CHAR_LF itself), words wider than a line
+// clip, spaces that fit are copied, and existing CHAR_LF breaks pass through.
+// Returns the wrapped line count.
+static u16 BagApp_WrapDescText(String *dstString, String *srcString) {
+    u16 *dst = String_cstr(dstString);
+    u16 *base = dst;
+    const u16 *src = String_cstr(srcString);
+    u32 lineWidth = 0;
+    u16 lines = 1;
+
+    while (*src != EOS && (u32)(dst - base) + 3 < dstString->maxsize) {
+        const u16 *word;
+        const u16 *p;
+        u32 wordWidth = 0;
+
+        if (*src == CHAR_LF) {
+            *dst++ = *src++;
+            lines++;
+            lineWidth = 0;
+            continue;
+        }
+        if (*src == CHAR_SPACE) {
+            u32 spaceWidth = FontID_GetGlyphWidth(0, CHAR_SPACE);
+            if (!lineWidth || lineWidth + spaceWidth <= DESC_TEXT_WIDTH_PX) {
+                *dst++ = CHAR_SPACE;
+                lineWidth += spaceWidth;
+            }
+            src++; // consumed either way: a dropped space IS the break
+            continue;
+        }
+        word = src;
+        while (*src != EOS && *src != CHAR_SPACE && *src != CHAR_LF) {
+            wordWidth += FontID_GetGlyphWidth(0, *src++);
+        }
+        if (lineWidth && lineWidth + wordWidth > DESC_TEXT_WIDTH_PX) {
+            *dst++ = CHAR_LF;
+            lines++;
+            lineWidth = 0;
+        }
+        for (p = word; p < src && (u32)(dst - base) + 2 < dstString->maxsize; p++) {
+            *dst++ = *p;
+            lineWidth += FontID_GetGlyphWidth(0, *p);
+        }
     }
-    AddTextPrinterParameterizedWithColor(&app->windows[0], 0, string, 20, 0, TEXT_SPEED_NOTRANSFER, MAKE_TEXT_COLOR(15, 14, 0), NULL);
-    String_Delete(string);
+    *dst = EOS;
+    return lines;
+}
+
+// Print descText's DESC_LINE_MAX-line slice starting at descScrollLine. The
+// slice lives in descVisible because the printer keeps reading it.
+static void BagApp_RefreshDesc(BagApp *app) {
+    const u16 *src = String_cstr(app->descText);
+    u16 *dst = String_cstr(app->descVisible);
+    u16 line;
+    u32 out = 0;
+    u32 breaks = 0;
+
+    for (line = 0; line < app->descScrollLine && *src != EOS; line++) {
+        u16 ch;
+        do {
+            ch = *src++;
+        } while (ch != CHAR_LF && ch != EOS);
+    }
+    while (*src != EOS) {
+        if (*src == CHAR_LF) {
+            if (breaks + 1 >= DESC_LINE_MAX) {
+                break; // the next line is beyond the window
+            }
+            breaks++;
+        }
+        dst[out++] = *src++;
+    }
+    dst[out] = EOS;
+
+    AddTextPrinterParameterizedWithColor(&app->windows[0], 0, app->descVisible, 20, DESC_DEAD_BAND_PX, TEXT_SPEED_NOTRANSFER, MAKE_TEXT_COLOR(15, 14, 0), NULL);
+    ScheduleWindowCopyToVram(&app->windows[0]);
+}
+
+// One line every DESC_SCROLL_FRAMES: snapshot the window pixels to
+// descScratch and re-blit them 1 px higher per frame. colorKey 0xFFFF
+// because this window is transparent (0-filled) — the 0-key variant skips
+// transparent pixels and would ghost old text through. The last view resets
+// to the top without sliding.
+static void BagApp_UpdateDescScroll(BagApp *app) {
+    Window *desc = &app->windows[0];
+    Bitmap view;
+    Bitmap snap;
+
+    view.pixels = desc->pixelBuffer;
+    view.width = DESC_WINDOW_WIDTH_PX;
+    view.height = DESC_TEXT_HEIGHT_PX;
+    snap.pixels = app->descScratch;
+    snap.width = DESC_WINDOW_WIDTH_PX;
+    snap.height = DESC_TEXT_HEIGHT_PX;
+
+    if (app->descScrollFrame != 0) {
+        u16 f = app->descScrollFrame;
+        // snap rows f..55 (everything that survived moving up f px) -> rows 0..
+        BlitBitmapRect4Bit(&snap, &view, 0, f, 0, 0,
+                           DESC_WINDOW_WIDTH_PX, DESC_TEXT_HEIGHT_PX - f, 0xFFFF);
+        FillWindowPixelRect(desc, 0, 0, DESC_TEXT_HEIGHT_PX - f, DESC_WINDOW_WIDTH_PX, f);
+        // lines vanish 8 px below the text top, not at the window edge:
+        // once the outgoing line's tail passes the cut, the band shrinks
+        // 1 px/frame so it never clips the line rising into top position
+        u16 band = DESC_SLIDE_BAND_PX;
+        if (band > DESC_DEAD_BAND_PX + DESC_SCROLL_PX - f) {
+            band = (u16)(DESC_DEAD_BAND_PX + DESC_SCROLL_PX - f);
+        }
+        FillWindowPixelRect(desc, 0, 0, 0, DESC_WINDOW_WIDTH_PX, band);
+        ScheduleWindowCopyToVram(desc);
+        if (++app->descScrollFrame > DESC_SCROLL_PX) {
+            app->descScrollLine++;
+            app->descScrollFrame = 0;
+            FillWindowPixelBuffer(desc, 0);
+            BagApp_RefreshDesc(app);
+            // the final view holds twice as long before the reset
+            app->descScrollTimer = (app->descScrollLine + DESC_LINE_MAX >= app->descLineCount)
+                                       ? DESC_SCROLL_RESET_FRAMES : DESC_SCROLL_FRAMES;
+        }
+        return;
+    }
+    if (app->descLineCount <= DESC_LINE_MAX) {
+        return;
+    }
+    if (app->descScrollTimer != 0 && --app->descScrollTimer == 0) {
+        if (app->descScrollLine + 1 + DESC_LINE_MAX > app->descLineCount) {
+            app->descScrollLine = 0; // nothing after this view: reset and repeat
+            FillWindowPixelBuffer(desc, 0);
+            BagApp_RefreshDesc(app);
+        } else {
+            BlitBitmapRect4Bit(&view, &snap, 0, 0, 0, 0,
+                               DESC_WINDOW_WIDTH_PX, DESC_TEXT_HEIGHT_PX, 0xFFFF);
+            app->descScrollFrame = 1;
+        }
+        app->descScrollTimer = DESC_SCROLL_FRAMES;
+    }
+}
+
+void BagApp_PrintItemDescription(BagApp *app, u16 itemId) {
+    app->descScrollFrame = 0;
+    // descVisible carries the raw message until RefreshDesc overwrites it
+    // with the printable slice.
+    String_SetEmpty(app->descVisible);
+    if (itemId != 0xFFFF) {
+        GetItemDescIntoString(app->descVisible, itemId, HEAP_ID_6);
+    } else {
+        ReadMsgDataIntoString(app->msgData, msg_0010_00097, app->descVisible);
+    }
+    app->descLineCount = BagApp_WrapDescText(app->descText, app->descVisible);
+    app->descScrollLine = 0;
+    app->descScrollTimer = DESC_SCROLL_FRAMES;
+    BagApp_RefreshDesc(app);
 }
 
 void BagApp_PrintTMHMMoveInfo(BagApp *app, u16 itemId) {

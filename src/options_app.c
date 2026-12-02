@@ -43,7 +43,7 @@ enum {
     MENU_ENTRY_BATTLE_STYLE,
     MENU_ENTRY_SOUND_METHOD,
     MENU_ENTRY_FRAME,
-    // Added settings; inert for now, they only drive the carousels.
+    // Added settings. Exp Share/Exp Mode drive the exp system (battle code).
     // Button Mode was removed entirely from this overlay.
     MENU_ENTRY_3D_CAMERA,
     MENU_ENTRY_AUTOSAVE,

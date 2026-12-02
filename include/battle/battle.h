@@ -2,6 +2,7 @@
 #define POKEHEARTGOLD_BATTLE_H
 
 #include "constants/battle.h"
+#include "constants/global.h"
 #include "constants/moves.h"
 
 #include "bag.h"
@@ -318,8 +319,13 @@ typedef struct BattleContext {
     int statChangeFlag;
     int battlerIdStatChange;
     int lastBattlerId;
-    int gainedExp;
-    int partyGainedExp;
+    // NEW: exp banked per party slot at each enemy defeat; the getter applies
+    // it, flee/loss discards it.
+    u32 pendingExp[PARTY_SIZE];
+    // NEW: exp options snapshotted at battle start so they cannot change
+    // mid-battle. expDeferred is int: the bscript var table points at it.
+    u8 expShareOn;
+    int expDeferred;
     u32 expEarnFlags[2];
     NarcId scriptNarcId;
     int scriptFileId;
@@ -656,9 +662,13 @@ struct GetterWork {
     int captureType;
     int state;
     int ballID;
+    // NEW: the catch flow nests an exp-getter run; the child reports through
+    // these links instead of the shared ctx->getterWork pointer.
+    struct GetterWork *expWork;   // parent side: the child getter, NULL when done
+    struct GetterWork *expParent; // child side: whose expWork to clear on DONE
     int tempData[8];
     void *tempPointers[2];
-}; // size: 0x58
+}; // size: 0x60
 
 typedef BOOL (*BtlCmdFunc)(BattleSystem *, BattleContext *);
 

@@ -117,14 +117,18 @@ void BagApp_ShowItemDescription(BagApp *app, Window *window, u32 itemId) {
 }
 
 void BagApp_ClearDescriptionWindow(BagApp *app, Window *window) {
+    app->descLineCount = 0; // stop the wrap/scroll machine on this window
+    app->descScrollFrame = 0;
     FillWindowPixelBuffer(window, 0);
     ScheduleWindowCopyToVram(window);
 }
 
 void BagApp_ShowPocketDescription(BagApp *app, Window *window, u32 pocket) {
     String *string = NewString_ReadMsgData(app->msgData, pocket + msg_0010_00120);
+    app->descLineCount = 0; // one-line pocket text: no scrolling
+    app->descScrollFrame = 0;
     FillWindowPixelBuffer(window, 0);
-    AddTextPrinterParameterizedWithColor(window, 0, string, 20, 0, TEXT_SPEED_NOTRANSFER, MAKE_TEXT_COLOR(15, 14, 0), NULL);
+    AddTextPrinterParameterizedWithColor(window, 0, string, 20, 8, TEXT_SPEED_NOTRANSFER, MAKE_TEXT_COLOR(15, 14, 0), NULL); // y=8: below the desc window's dead band
     String_Delete(string);
     ScheduleWindowCopyToVram(window);
 }

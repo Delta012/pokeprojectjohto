@@ -1771,6 +1771,11 @@ void BattleContext_InitBattleStart(BattleSystem *battleSystem, BattleContext *ct
 
     ctx->safariCatchRateStage = 6;
     ctx->safariRunAttempts = 6;
+
+    // Snapshot the exp options for the whole battle; the stored bits use
+    // 0 = first carousel choice, so expShare 0 = On and expMode 1 = Deferred.
+    ctx->expShareOn = (Options_GetExpShare(BattleSystem_GetOptions(battleSystem)) == 0);
+    ctx->expDeferred = (Options_GetExpMode(BattleSystem_GetOptions(battleSystem)) != 0);
 }
 
 void InitSwitchWork(BattleSystem *battleSystem, BattleContext *ctx, int battlerId) {
@@ -5259,22 +5264,6 @@ BOOL BattleContext_IsAttackerPlayerOT(BattleSystem *battleSystem, BattleContext 
     const u16 *name = PlayerProfile_GetNamePtr(profile);
 
     if (trainerId == ctx->battleMons[ctx->battlerIdAttacker].otid && gender == ctx->battleMons[ctx->battlerIdAttacker].otGender && !StringNotEqualN(name, &ctx->battleMons[ctx->battlerIdAttacker].otName[0], PLAYER_NAME_LENGTH)) {
-        return TRUE;
-    }
-
-    return FALSE;
-}
-
-BOOL BattleSystem_IsPlayerOT(BattleSystem *battleSystem, Pokemon *mon) {
-    PlayerProfile *profile = BattleSystem_GetPlayerProfile(battleSystem, BATTLER_PLAYER);
-    u32 trainerId = PlayerProfile_GetTrainerID(profile);
-    u32 gender = PlayerProfile_GetTrainerGender(profile);
-    const u16 *name = PlayerProfile_GetNamePtr(profile);
-    u16 otName[8];
-
-    GetMonData(mon, MON_DATA_OT_NAME, otName);
-
-    if (trainerId == GetMonData(mon, MON_DATA_OT_ID, NULL) && gender == GetMonData(mon, MON_DATA_OT_GENDER, NULL) && !StringNotEqualN(name, otName, PLAYER_NAME_LENGTH)) {
         return TRUE;
     }
 

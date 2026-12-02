@@ -66,11 +66,11 @@
 	</row>
 	<row id="msg_0377_R30R0201_00016" index="16">
 		<attribute name="window_context_name">used</attribute>
-		<language name="English">Hm? That Red Scale! What’s that?\nA red GYARADOS?\fThat’s rare! I... I want it...\r{STRVAR_1 3, 0, 0}, would you\ncare to trade it?\rI can offer this Exp. Share I got\nfrom Professor Oak. {YESNO 0}</language>
+		<language name="English">Hm? That Red Scale! What’s that?\nA red GYARADOS?\fThat’s rare! I... I want it...\r{STRVAR_1 3, 0, 0}, would you\ncare to trade it?\rI can offer this Power Share I got\nfrom Professor Oak. {YESNO 0}</language>
 	</row>
 	<row id="msg_0377_R30R0201_00017" index="17">
 		<attribute name="window_context_name">used</attribute>
-		<language name="English">Hm? That Red Scale! What’s that?\nA red GYARADOS?\fThat’s rare! I... I want it...\r{STRVAR_1 3, 0, 0}, would you\ncare to trade it?\rI can offer this Exp. Share I got\nfrom Professor Oak. {YESNO 0}</language>
+		<language name="English">Hm? That Red Scale! What’s that?\nA red GYARADOS?\fThat’s rare! I... I want it...\r{STRVAR_1 3, 0, 0}, would you\ncare to trade it?\rI can offer this Power Share I got\nfrom Professor Oak. {YESNO 0}</language>
 	</row>
 	<row id="msg_0377_R30R0201_00018" index="18">
 		<attribute name="window_context_name">garbage</attribute>

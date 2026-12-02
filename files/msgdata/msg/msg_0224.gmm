@@ -866,7 +866,7 @@
 	</row>
 	<row id="msg_0224_00216" index="216">
 		<attribute name="window_context_name">used</attribute>
-		<language name="English">Exp. Shares</language>
+		<language name="English">Power Shares</language>
 	</row>
 	<row id="msg_0224_00217" index="217">
 		<attribute name="window_context_name">used</attribute>

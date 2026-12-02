@@ -79,11 +79,18 @@ _WAIT_PRIZE_MONEY:
 _PAY_DAY_PICKUP:
     GenerateEndOfBattleItem 
     AddPayDayMoney 
-    CompareVarToValue OPCODE_EQU, BSCRIPT_VAR_MESSAGE, 0, _FADE_OUT
+    CompareVarToValue OPCODE_EQU, BSCRIPT_VAR_MESSAGE, 0, _EXP_APPLY
     // {0} picked up ${1}!
     PrintMessage msg_0197_00341, TAG_TRNAME_NUM, BATTLER_CATEGORY_PLAYER, BATTLER_CATEGORY_MSG_TEMP
     Wait 
     WaitButtonABTime 60
+
+// Deferred Exp. Mode: apply the exp banked at each defeat once, after prize
+// money/pickup and before the fade. Normal mode skips it (already applied).
+_EXP_APPLY:
+    CompareVarToValue OPCODE_EQU, BSCRIPT_VAR_EXP_DEFERRED, 0, _FADE_OUT
+    StartGetExpTask 
+    WaitGetExpTask 
 
 _FADE_OUT:
     FadeOutBattle 

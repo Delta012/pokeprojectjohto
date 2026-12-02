@@ -190,6 +190,15 @@ typedef struct BagApp {
     BagAppScene scene;
     BagAppButtonFeedback buttonFeedback;
     int chosenAction;
+    // NEW: item description word-wrap + line scroll, same machinery as the
+    // options help band.
+    String *descText;    // fully wrapped description
+    String *descVisible; // the visible slice (the printer keeps reading it)
+    u8 *descScratch;     // pixel copy of the view, source of the 1 px/frame slide
+    u16 descScrollLine;  // first visible line within descText
+    u16 descLineCount;   // total wrapped lines
+    u16 descScrollTimer; // frames until the next line step
+    u16 descScrollFrame; // 1..16 while the pixels slide, 0 when idle
 } BagApp;
 
 void BagApp_LoadInfoPanelTilemap(BagApp *app, int mode);

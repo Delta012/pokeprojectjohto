@@ -167,7 +167,7 @@
 #define HOLD_EFFECT_ACC_REDUCE            48
 #define HOLD_EFFECT_STATDOWN_RESTORE      49
 #define HOLD_EFFECT_EVS_UP_SPEED_DOWN     50
-#define HOLD_EFFECT_EXP_SHARE             51
+#define HOLD_EFFECT_POWER_SHARE           51
 #define HOLD_EFFECT_SOMETIMES_PRIORITY    52
 #define HOLD_EFFECT_FRIENDSHIP_UP         53
 #define HOLD_EFFECT_HEAL_INFATUATION      54
@@ -182,7 +182,6 @@
 #define HOLD_EFFECT_FLEE                  63
 #define HOLD_EFFECT_NO_EVOLVE             64
 #define HOLD_EFFECT_MAYBE_ENDURE          65
-#define HOLD_EFFECT_EXP_UP                66
 #define HOLD_EFFECT_CRITRATE_UP           67
 #define HOLD_EFFECT_STRENGTHEN_STEEL      68
 #define HOLD_EFFECT_HP_RESTORE_GRADUAL    69

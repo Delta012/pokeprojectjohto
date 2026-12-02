@@ -102,7 +102,6 @@ void BattleSystem_SetCaughtMonCatchData(BattleSystem *battleSystem, BattleContex
 u8 BattleBuffer_GetNext(BattleContext *ctx, int battlerId);
 BOOL BattlerCheckSubstitute(BattleContext *ctx, int battlerId);
 BOOL BattleContext_IsAttackerPlayerOT(BattleSystem *battleSystem, BattleContext *ctx);
-BOOL BattleSystem_IsPlayerOT(BattleSystem *battleSystem, Pokemon *mon);
 BOOL Battler_CheckWeatherFormChange(BattleSystem *battleSystem, BattleContext *ctx, int *script);
 void BattleSystem_InitPartyOrder(BattleSystem *battleSystem, BattleContext *ctx);
 void BattleSystem_MoveMonToFrontOfPartyOrder(BattleSystem *battleSystem, BattleContext *ctx, int battlerId, u8 selectedMonIndex);
