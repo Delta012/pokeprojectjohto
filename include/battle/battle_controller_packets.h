@@ -262,6 +262,7 @@ typedef struct BattleControllerPacketHealthbarUpdate {
     u16 maxHp;
     u8 unk_06;
     u8 gender;
+    u16 effPercent; // type-effectiveness of the damaging move (40 = neutral, 0 = default)
     s32 gainedHp;
     u32 exp;
     u32 maxExp;

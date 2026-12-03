@@ -370,7 +370,7 @@ void Frontier_SetSpritePosition(Sprite *sprite, int x, int y, BOOL bounce) {
 }
 
 int Frontier_GetHpGaugeFrame(u16 hp, u16 maxHp) {
-    switch (CalculateHpBarColor(hp, maxHp, 48)) {
+    switch (CalculateHpBarColor(hp, maxHp)) {
     case 4:
         return 1;
     case 3:

@@ -2263,6 +2263,15 @@ int BattleSystem_ApplyTypeEffectiveness(BattleSystem *battleSystem, BattleContex
 
     movePower = ctx->trainerAIData.moveData[moveNo].power;
 
+    // Record the raw matchup (10=1/4x..160=4x) so the healthbar drain can
+    // scale its speed with it; type-ignoring hits deal neutral damage.
+    if (ctx->battleStatus & BATTLE_STATUS_IGNORE_TYPE_EFFECTIVENESS) {
+        ctx->hpDrainEffect[battlerIdTarget] = 40;
+    } else {
+        int effPercent = CalculateTypeEffectiveness(moveType, GetBattlerVar(ctx, battlerIdTarget, BMON_DATA_TYPE_1, NULL), GetBattlerVar(ctx, battlerIdTarget, BMON_DATA_TYPE_2, NULL));
+        ctx->hpDrainEffect[battlerIdTarget] = (effPercent == 0) ? 40 : (u16)effPercent;
+    }
+
     // STAB
     if (!(ctx->battleStatus & BATTLE_STATUS_IGNORE_TYPE_EFFECTIVENESS) && (GetBattlerVar(ctx, battlerIdAttacker, BMON_DATA_TYPE_1, NULL) == moveType || GetBattlerVar(ctx, battlerIdAttacker, BMON_DATA_TYPE_2, NULL) == moveType)) {
         if (GetBattlerAbility(ctx, battlerIdAttacker) == ABILITY_ADAPTABILITY) {
@@ -5209,7 +5218,7 @@ int BattleContext_GetLowHpOrStatusCode(BattleContext *ctx, int battlerId, int ba
         ret = 0;
     }
 
-    color = CalculateHpBarColor(ctx->battleMons[battlerId].hp, ctx->battleMons[battlerId].maxHp, 48);
+    color = CalculateHpBarColor(ctx->battleMons[battlerId].hp, ctx->battleMons[battlerId].maxHp);
 
     if ((ctx->battleMons[battlerId].status & STATUS_ALL) || (color != 4 && color != 3)) {
         ret = 11;

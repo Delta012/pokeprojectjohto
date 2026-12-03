@@ -35,26 +35,26 @@ u8 CalculateHpBarPixelsLength(u32 hp, u32 maxHp, u8 pixelsWide) {
     return ret;
 }
 
-u8 HpBar_GetColorIdx(u32 pixelsCur, u32 pixelsWide) {
-    pixelsCur <<= 8;
-    pixelsWide <<= 8;
-
-    if (pixelsCur > pixelsWide / 2) {
-        return 3; // green
-    } else if (pixelsCur > pixelsWide / 5) {
-        return 2; // yellow
-    } else if (pixelsCur > 0) {
-        return 1; // red
+// Exact-fraction thresholds, no pixel rounding: red at <= 20 % of max
+// (hp * 5 <= maxHp), yellow to 50 %, green above. hp and maxHp must share
+// the same units (8.8-fixed for the animated battle bar).
+u8 HpBar_GetColorIdx(u32 hp, u32 maxHp) {
+    if (hp == 0) {
+        return 0; // fainted
     }
-
-    return 0; // fainted
+    if (hp * 2 > maxHp) {
+        return 3; // green
+    } else if (hp * 5 > maxHp) {
+        return 2; // yellow
+    }
+    return 1; // red
 }
 
-u8 CalculateHpBarColor(u16 hp, u16 maxHp, u32 pixelsWide) {
+u8 CalculateHpBarColor(u16 hp, u16 maxHp) {
     if (hp == maxHp) {
         return 4;
     }
-    return HpBar_GetColorIdx(CalculateHpBarPixelsLength(hp, maxHp, pixelsWide), pixelsWide);
+    return HpBar_GetColorIdx(hp, maxHp);
 }
 
 void BeginAppScreenFade(u8 fadeOut, enum HeapID heapID) {

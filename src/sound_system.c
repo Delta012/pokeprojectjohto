@@ -950,19 +950,14 @@ void Sound_SetMasterVolume(int volume) {
 // per-player group dB offset (lib/NitroSystem/src/snd_player.c): in the engine dB
 // scale (0 = max, -723 = silent) an amplitude fraction f is a constant offset of
 // round(200*log10(f)) tenths-of-dB. 10 -> 0 offset = bit-identical stock output;
-// 0 -> -4096, far under the -723 clamp, = exactly zero gain.
+// 0 maps to -4096, far under the -723 clamp, = silence. Offsets stay <= 0:
+// 0 dB is the engine ceiling, so any positive offset would pin the upper
+// slider range to the clamp instead of changing loudness.
 static const s16 sOptionsVolumeDecibels[OPTIONS_VOLUME_MAX + 1] = { -4096, -200, -140, -105, -80, -60, -44, -31, -19, -9, 0 };
-// wave-out bypasses the players; its volume byte is linear gain -> plain percent.
-// 100/0 are integer-exact, so slider 10/0 stay exact.
+// wave-out bypasses the players; its volume byte is linear gain (0-127),
+// so the Cries slider scales it by plain percent.
 static const u32 sOptionsVolumePercent[OPTIONS_VOLUME_MAX + 1] = { 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 };
 static u32 sCriesVolumeLevel = OPTIONS_VOLUME_DEFAULT; // current Cries slider level (wave-out scaling)
-
-// the stock mix is on the quiet side; ride the volume groups ~1.2 dB
-// (a linear +15%) hotter than their sliders, so level 10 lands above the
-// stock level and lower steps still fade down from there
-#define OPTIONS_GROUP_BOOST_DECIBELS 121
-// same +15% in the linear gain domain, for paths that bypass player volumes
-#define OPTIONS_GROUP_BOOST_PERCENT 115
 
 // pushes slider levels straight to the engine, no storage write (options-screen feedback)
 void Sound_SetLiveVolumes(s32 musicVolume, s32 sfxVolume, s32 criesVolume, s32 stepVolume) {
@@ -987,10 +982,10 @@ void Sound_SetLiveVolumes(s32 musicVolume, s32 sfxVolume, s32 criesVolume, s32 s
     } else if (stepVolume > OPTIONS_VOLUME_MAX) {
         stepVolume = OPTIONS_VOLUME_MAX;
     }
-    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_MUSIC, (s16)(sOptionsVolumeDecibels[musicVolume] + OPTIONS_GROUP_BOOST_DECIBELS));
-    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_SOUND, (s16)(sOptionsVolumeDecibels[sfxVolume] + OPTIONS_GROUP_BOOST_DECIBELS));
-    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_CRY, (s16)(sOptionsVolumeDecibels[criesVolume] + OPTIONS_GROUP_BOOST_DECIBELS));
-    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_STEP, (s16)(sOptionsVolumeDecibels[stepVolume] + OPTIONS_GROUP_BOOST_DECIBELS));
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_MUSIC, sOptionsVolumeDecibels[musicVolume]);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_SOUND, sOptionsVolumeDecibels[sfxVolume]);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_CRY, sOptionsVolumeDecibels[criesVolume]);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_STEP, sOptionsVolumeDecibels[stepVolume]);
     sCriesVolumeLevel = (u32)criesVolume;
 }
 
@@ -1001,14 +996,14 @@ void Sound_ApplyOptionVolumes(SaveData *saveData) {
 }
 
 // sound engine boot, before the title screen makes any sound: saved options
-// are not loaded yet, so park every group at the default slider plus the mix
-// boost; the Continue path and the options screen overwrite these afterwards
+// are not loaded yet, so park every group at the default slider (stock
+// loudness); the Continue path and options screen overwrite these later
 void Sound_InitVolumeGroups(void) {
     sCriesVolumeLevel = OPTIONS_VOLUME_DEFAULT;
-    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_MUSIC, OPTIONS_GROUP_BOOST_DECIBELS);
-    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_SOUND, OPTIONS_GROUP_BOOST_DECIBELS);
-    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_CRY, OPTIONS_GROUP_BOOST_DECIBELS);
-    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_STEP, OPTIONS_GROUP_BOOST_DECIBELS);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_MUSIC, 0);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_SOUND, 0);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_CRY, 0);
+    NNS_SndSetGroupVolumeOffset(NNS_SND_GROUP_STEP, 0);
 }
 
 // saved GB Sounds bit takes effect before any in-game audio plays
@@ -1017,9 +1012,9 @@ void Sound_ApplyOptionGBSounds(SaveData *saveData) {
 }
 
 // wave-out (Chatot recorded cries, reversed cries) bypasses player volumes:
-// scale the linear gain byte, including the group boost — percent 0 stays exact
+// scale the linear gain byte; percent 100 keeps stock exact, 0 stays silent.
 static u32 Sound_ScaleWaveVolumeForCries(u32 volume) {
-    return volume * sOptionsVolumePercent[sCriesVolumeLevel] * OPTIONS_GROUP_BOOST_PERCENT / 10000;
+    return volume * sOptionsVolumePercent[sCriesVolumeLevel] / 100;
 }
 
 s8 *Sound_GetChatotBuffer(void) {

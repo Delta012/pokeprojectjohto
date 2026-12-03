@@ -277,6 +277,9 @@ static void BattleHpBar_PrintNumRemainingSafariOrParkBalls(BattleHpBar *hpBar, u
 static int BattleHpBar_StepGauge(BattleHpBar *hpBar, BOOL isExp);
 static void BattleHpBar_DrawGauge(BattleHpBar *hpBar, u8 isExp);
 static int BattleHpBar_CalculatePixelsChangeFrame(s32 maxHp, s32 curHp, s32 deltaHp, s32 *pHpCalc, u8 tilesWide, u16 hpChange);
+static s32 BattleHpBar_GetHpSpeedPerFrame(const BattleHpBar *hpBar);
+static int BattleHpBar_CalculateHpChangeFrame(s32 maxHp, s32 curHp, s32 deltaHp, s32 *pHpCalc, s32 stepHp88);
+static u8 BattleHpBar_Util_MakeHpPixelBuffer88(s32 maxHp, s32 hp, s32 deltaHp, const s32 *pHpCalc, u8 *pixelBuf, u8 tilesWide);
 static u8 BattleHpBar_Util_MakeHpBarPixelBuffer(s32 maxHp, s32 hp, s32 deltaHp, s32 *pHpCalc, u8 *pixelBuf, u8 tilesWide);
 static u32 BattleHpBar_Util_GetPixelsToGain(s32 exp, s32 gainedExp, s32 maxExp, u8 tilesWide);
 static const u8 *BattleHpBar_Util_GetComponentRawGraphic(int componentId);
@@ -1107,7 +1110,7 @@ static void BattleHpBar_PrintNumRemainingSafariOrParkBalls(BattleHpBar *hpBar, u
 static int BattleHpBar_StepGauge(BattleHpBar *hpBar, BOOL isExp) {
     int ret;
     if (isExp == FALSE) {
-        ret = BattleHpBar_CalculatePixelsChangeFrame(hpBar->maxHp, hpBar->hp, hpBar->gainedHp, &hpBar->hpCalc, 6, 1);
+        ret = BattleHpBar_CalculateHpChangeFrame(hpBar->maxHp, hpBar->hp, hpBar->gainedHp, &hpBar->hpCalc, BattleHpBar_GetHpSpeedPerFrame(hpBar));
     } else {
         // Supposedly this will make the exp bar move at a consistent speed regardless of the gauge size.
         int denom = BattleHpBar_Util_GetPixelsToGain(hpBar->exp, hpBar->gainedExp, hpBar->maxExp, 12);
@@ -1142,9 +1145,13 @@ static void BattleHpBar_DrawGauge(BattleHpBar *hpBar, u8 isExp) {
     vramAddr = G2_GetOBJCharPtr();
     imgProxy = Sprite_GetImageProxy(hpBar->boxObj->sprite);
     switch (isExp) {
-    case FALSE:
-        // hp
-        switch (HpBar_GetColorIdx(BattleHpBar_Util_MakeHpBarPixelBuffer(hpBar->maxHp, hpBar->hp, hpBar->gainedHp, &hpBar->hpCalc, pixelBuffer, 6), 0x30)) {
+    case FALSE: {
+        // HP: the accumulator is 8.8-fixed, so color flips (20 % and 50 % of
+        // maxHp) and fill width are exact fractions, gauge pixels aside
+        u32 dispHp = (hpBar->hpCalc < 0) ? 0 : (u32)hpBar->hpCalc;
+        u32 dispMax = (u32)hpBar->maxHp;
+        BattleHpBar_Util_MakeHpPixelBuffer88(hpBar->maxHp, hpBar->hp, hpBar->gainedHp, &hpBar->hpCalc, pixelBuffer, 6);
+        switch (HpBar_GetColorIdx(dispHp, dispMax << 8)) {
         case 3: // Green
             componentId = 2;
             break;
@@ -1166,6 +1173,7 @@ static void BattleHpBar_DrawGauge(BattleHpBar *hpBar, u8 isExp) {
             }
         }
         break;
+    }
     case TRUE:
         // exp
         BattleHpBar_Util_MakeHpBarPixelBuffer(hpBar->maxExp, hpBar->exp, hpBar->gainedExp, &hpBar->expCalc, pixelBuffer, 12);
@@ -1252,6 +1260,127 @@ static int BattleHpBar_CalculatePixelsChangeFrame(s32 maxHp, s32 curHp, s32 delt
             }
         }
         ret = *pHpCalc;
+    }
+    return ret;
+}
+
+// HP-gauge drain speed in 8.8-fixed HP/frame (256 = 1 HP/frame): the base
+// speed follows the damaging move's type-effectiveness (10=1/4x, 20=1/2x,
+// 40 or 0 = neutral, 80=2x, 160=4x), times a damage-size factor in eighths
+// (8..12 as the hit passes 25, 50, 75, and 100 % of maxHp).
+static s32 BattleHpBar_GetHpSpeedPerFrame(const BattleHpBar *hpBar) {
+    s32 base;
+    u32 damage = (u32)((hpBar->gainedHp < 0) ? -hpBar->gainedHp : hpBar->gainedHp);
+    u32 maxHp = (u32)hpBar->maxHp;
+    u32 mult = 8; // damage-size factor, in eighths
+
+    switch (hpBar->effPercent) {
+    case 10:
+        base = 128; // 1/4 effective: 0.5 HP/frame
+        break;
+    case 20:
+        base = 192; // 1/2 effective: 0.75 HP/frame
+        break;
+    case 80:
+        base = 512; // 2x effective: 2 HP/frame
+        break;
+    case 160:
+        base = 1024; // 4x effective: 4 HP/frame
+        break;
+    default:
+        base = 256; // neutral (also: not move damage): 1 HP/frame
+        break;
+    }
+    if (damage * 4 >= maxHp) {
+        mult = 9;
+    }
+    if (damage * 4 >= maxHp * 2) {
+        mult = 10;
+    }
+    if (damage * 4 >= maxHp * 3) {
+        mult = 11;
+    }
+    if (damage >= maxHp) {
+        mult = 12;
+    }
+    return base * (s32)mult / 8;
+}
+
+// One frame of the HP gauge: steps the 8.8-fixed accumulator toward the
+// target HP so fractional speeds (0.5..4 HP/frame) work; returns the HP to
+// display, -1 when finished. Exp uses CalculatePixelsChangeFrame instead.
+static int BattleHpBar_CalculateHpChangeFrame(s32 maxHp, s32 curHp, s32 deltaHp, s32 *pHpCalc, s32 stepHp88) {
+    s32 nowHp;
+    s32 ret;
+
+    if (*pHpCalc == 0x80000000) {
+        // Initialize
+        *pHpCalc = curHp << 8;
+    }
+    nowHp = curHp - deltaHp;
+    if (nowHp < 0) {
+        nowHp = 0;
+    } else if (nowHp > maxHp) {
+        nowHp = maxHp;
+    }
+    if (nowHp == (*pHpCalc >> 8) && (*pHpCalc & 0xFF) == 0) {
+        return -1;
+    }
+    if (deltaHp < 0) {
+        *pHpCalc += stepHp88;
+        ret = *pHpCalc >> 8;
+        if (ret >= nowHp) {
+            *pHpCalc = nowHp << 8;
+            ret = nowHp;
+        }
+    } else {
+        *pHpCalc -= stepHp88;
+        ret = *pHpCalc >> 8;
+        if ((*pHpCalc & 0xFF) > 0) {
+            ++ret;
+        }
+        if (ret <= nowHp) {
+            *pHpCalc = nowHp << 8;
+            ret = nowHp;
+        }
+    }
+    return ret;
+}
+
+// HP-gauge tile buffers from the 8.8-fixed accumulator; exp still uses
+// BattleHpBar_Util_MakeHpBarPixelBuffer.
+static u8 BattleHpBar_Util_MakeHpPixelBuffer88(s32 maxHp, s32 hp, s32 deltaHp, const s32 *pHpCalc, u8 *pixelBuf, u8 tilesWide) {
+    int i;
+    int targetHp;
+    u32 pixelsWide;
+    u32 curPixels;
+    u32 ret;
+
+    targetHp = hp - deltaHp;
+    if (targetHp < 0) {
+        targetHp = 0;
+    } else if (targetHp > maxHp) {
+        targetHp = maxHp;
+    }
+    pixelsWide = tilesWide * 8;
+    for (i = 0; i < tilesWide; ++i) {
+        pixelBuf[i] = 0;
+    }
+    curPixels = (*pHpCalc * pixelsWide / maxHp) >> 8;
+    ret = curPixels;
+    if (curPixels == 0 && targetHp > 0) {
+        pixelBuf[0] = 1;
+        ret = 1;
+    } else {
+        for (i = 0; i < tilesWide; ++i) {
+            if (curPixels >= 8) {
+                pixelBuf[i] = 8;
+                curPixels -= 8;
+            } else {
+                pixelBuf[i] = curPixels;
+                break;
+            }
+        }
     }
     return ret;
 }

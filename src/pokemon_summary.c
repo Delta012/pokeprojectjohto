@@ -1554,7 +1554,7 @@ static void PokemonSummary_DrawHpBar(PokemonSummary *summary) {
     u8 i;
     u16 fullTile;
 
-    switch (CalculateHpBarColor(summary->mon.hp, summary->mon.maxHp, 48)) {
+    switch (CalculateHpBarColor(summary->mon.hp, summary->mon.maxHp)) {
     case 0:
     case 3:
     case 4:

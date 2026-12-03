@@ -565,7 +565,7 @@ static int PartyMenu_GetMonIconAnimSeq(PartyMenuMonsDrawState *monDraw) {
     if (monDraw->status != PARTY_MON_STATUS_ICON_OK && monDraw->status != PARTY_MON_STATUS_ICON_UNSET && monDraw->status != PARTY_MON_STATUS_ICON_FNT) {
         return 5;
     }
-    switch (CalculateHpBarColor(monDraw->hp, monDraw->maxHp, 48)) {
+    switch (CalculateHpBarColor(monDraw->hp, monDraw->maxHp)) {
     case 4:
         return 1;
     case 3:

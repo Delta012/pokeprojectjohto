@@ -143,6 +143,10 @@ BOOL BtlCmd_PokemonSlideIn(BattleSystem *battleSystem, BattleContext *ctx) {
     switch (BattleScriptReadWord(ctx)) {
     default:
         for (battlerId = 0; battlerId < battlersMax; battlerId++) {
+            opponentData = BattleSystem_GetOpponentData(battleSystem, battlerId);
+            if (!(opponentData->battlerType & BATTLER_TYPE_IS_ENEMY)) {
+                ctx->expEnteredFlags |= MaskOfFlagNo(ctx->selectedMonIndex[battlerId]);
+            }
             BattleController_EmitPokemonSlideIn(battleSystem, battlerId);
             BattleSystem_SetPokedexSeen(battleSystem, battlerId);
         }
@@ -153,6 +157,7 @@ BOOL BtlCmd_PokemonSlideIn(BattleSystem *battleSystem, BattleContext *ctx) {
             if (!(opponentData->battlerType & BATTLER_TYPE_IS_ENEMY)) {
                 BattleController_EmitPokemonSlideIn(battleSystem, battlerId);
                 BattleSystem_SetPokedexSeen(battleSystem, battlerId);
+                ctx->expEnteredFlags |= MaskOfFlagNo(ctx->selectedMonIndex[battlerId]);
             }
         }
         BattleSystem_SetExperienceEarnFlags(battleSystem, ctx, BATTLER_ENEMY);
@@ -221,6 +226,10 @@ BOOL BtlCmd_PokemonSendOut(BattleSystem *battleSystem, BattleContext *ctx) {
     switch (BattleScriptReadWord(ctx)) {
     default:
         for (battlerId = 0; battlerId < battlersMax; battlerId++) {
+            opponentData = BattleSystem_GetOpponentData(battleSystem, battlerId);
+            if (!(opponentData->battlerType & BATTLER_TYPE_IS_ENEMY)) {
+                ctx->expEnteredFlags |= MaskOfFlagNo(ctx->selectedMonIndex[battlerId]);
+            }
             BattleController_EmitPokemonSendOut(battleSystem, battlerId, 0, 0);
             BattleSystem_SetPokedexSeen(battleSystem, battlerId);
         }
@@ -231,6 +240,7 @@ BOOL BtlCmd_PokemonSendOut(BattleSystem *battleSystem, BattleContext *ctx) {
             if (!(opponentData->battlerType & BATTLER_TYPE_IS_ENEMY)) {
                 BattleController_EmitPokemonSendOut(battleSystem, battlerId, 0, 0);
                 BattleSystem_SetPokedexSeen(battleSystem, battlerId);
+                ctx->expEnteredFlags |= MaskOfFlagNo(ctx->selectedMonIndex[battlerId]);
             }
         }
         BattleSystem_SetExperienceEarnFlags(battleSystem, ctx, BATTLER_ENEMY);
@@ -252,6 +262,7 @@ BOOL BtlCmd_PokemonSendOut(BattleSystem *battleSystem, BattleContext *ctx) {
         if (!(opponentData->battlerType & BATTLER_TYPE_IS_ENEMY)) {
             BattleSystem_SetExperienceEarnFlags(battleSystem, ctx, BATTLER_ENEMY);
             BattleSystem_SetExperienceEarnFlags(battleSystem, ctx, BATTLER_ENEMY2);
+            ctx->expEnteredFlags |= MaskOfFlagNo(ctx->selectedMonIndex[ctx->battlerIdAttacker]);
         } else {
             BattleSystem_ClearExperienceEarnFlags(ctx, ctx->battlerIdAttacker);
             BattleSystem_SetExperienceEarnFlags(battleSystem, ctx, ctx->battlerIdAttacker);
@@ -264,6 +275,7 @@ BOOL BtlCmd_PokemonSendOut(BattleSystem *battleSystem, BattleContext *ctx) {
         if (!(opponentData->battlerType & BATTLER_TYPE_IS_ENEMY)) {
             BattleSystem_SetExperienceEarnFlags(battleSystem, ctx, BATTLER_ENEMY);
             BattleSystem_SetExperienceEarnFlags(battleSystem, ctx, BATTLER_ENEMY2);
+            ctx->expEnteredFlags |= MaskOfFlagNo(ctx->selectedMonIndex[ctx->battlerIdTarget]);
         } else {
             BattleSystem_ClearExperienceEarnFlags(ctx, ctx->battlerIdTarget);
             BattleSystem_SetExperienceEarnFlags(battleSystem, ctx, ctx->battlerIdTarget);
@@ -276,6 +288,7 @@ BOOL BtlCmd_PokemonSendOut(BattleSystem *battleSystem, BattleContext *ctx) {
         if (!(opponentData->battlerType & BATTLER_TYPE_IS_ENEMY)) {
             BattleSystem_SetExperienceEarnFlags(battleSystem, ctx, BATTLER_ENEMY);
             BattleSystem_SetExperienceEarnFlags(battleSystem, ctx, BATTLER_ENEMY2);
+            ctx->expEnteredFlags |= MaskOfFlagNo(ctx->selectedMonIndex[ctx->battlerIdSwitch]);
         } else {
             BattleSystem_ClearExperienceEarnFlags(ctx, ctx->battlerIdSwitch);
             BattleSystem_SetExperienceEarnFlags(battleSystem, ctx, ctx->battlerIdSwitch);
@@ -6155,12 +6168,18 @@ static void Task_GetExp(SysTask *task, void *inData) {
 
         SetMonData(mon, MON_DATA_EXPERIENCE, &newExp);
 
-        msg.tag = TAG_NICKNAME_NUM;
-        msg.param[0] = expBattler | (slot << 8);
-        msg.param[1] = totalExp;
-        data->tempData[DATA_GET_EXP_PRINTER_ID] = BattleSystem_PrintBattleMessage(data->battleSystem, msgLoader, &msg, BattleSystem_GetTextFrameDelay(data->battleSystem));
-        data->tempData[DATA_GET_EXP_FRAME_COUNTER] = 7;
-        data->state++;
+        if (data->ctx->expEnteredFlags & MaskOfFlagNo(slot)) {
+            msg.tag = TAG_NICKNAME_NUM;
+            msg.param[0] = expBattler | (slot << 8);
+            msg.param[1] = totalExp;
+            data->tempData[DATA_GET_EXP_PRINTER_ID] = BattleSystem_PrintBattleMessage(data->battleSystem, msgLoader, &msg, BattleSystem_GetTextFrameDelay(data->battleSystem));
+            data->tempData[DATA_GET_EXP_FRAME_COUNTER] = 7;
+            data->state++;
+        } else {
+            // Exp. Share earner that never entered battle: exp and any
+            // level-up still apply, just without the message.
+            data->state = STATE_GET_EXP_CHECK_LEVEL_UP;
+        }
         break;
 
     case STATE_GET_EXP_WAIT_MESSAGE_PRINT:

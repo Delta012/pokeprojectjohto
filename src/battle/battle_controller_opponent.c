@@ -2491,9 +2491,19 @@ static void OpponentData_MonFlicker(BattleSystem *battleSystem, OpponentData *op
 
 static void OpponentData_HealthbarUpdate(BattleSystem *battleSystem, OpponentData *opponentData, BattleControllerPacketHealthbarUpdate *packet) {
     BattleHpBar *hpBar;
+    s32 displayedHp;
+    BattleContext *ctx;
+    u16 usedMove;
+    BOOL selfKO;
 
     GF_ASSERT(opponentData->hpBar.boxObj != NULL);
     hpBar = &opponentData->hpBar;
+    displayedHp = hpBar->hp;
+    ctx = BattleSystem_GetBattleContext(battleSystem);
+    usedMove = (ctx != NULL) ? ctx->moveNoCur : MOVE_NONE;
+    selfKO = (usedMove == MOVE_SELFDESTRUCT || usedMove == MOVE_EXPLOSION
+              || usedMove == MOVE_MEMENTO || usedMove == MOVE_LUNAR_DANCE
+              || usedMove == MOVE_HEALING_WISH) ? TRUE : FALSE;
     MI_CpuFill8(&hpBar->script, 0, sizeof(hpBar->script));
     hpBar->battleSystem = battleSystem;
     hpBar->command = packet->command;
@@ -2503,9 +2513,20 @@ static void OpponentData_HealthbarUpdate(BattleSystem *battleSystem, OpponentDat
     hpBar->maxHp = packet->maxHp;
     hpBar->gainedHp = packet->gainedHp;
     hpBar->level = packet->level;
+    hpBar->effPercent = packet->effPercent;
     if (packet->gainedHp == 0x7FFF) {
-        hpBar->hp = 0;
-        hpBar->gainedHp = 0;
+        if (selfKO == TRUE && displayedHp > 0) {
+            // Suicide moves sweep the gauge down to 0 instead of jumping
+            // there; gainedHp keeps the packet convention (negative = damage)
+            hpBar->hp = displayedHp;
+            hpBar->gainedHp = -displayedHp;
+        } else {
+            hpBar->hp = 0;
+            hpBar->gainedHp = 0;
+        }
+    } else if (selfKO == TRUE && packet->hp == 0 && displayedHp > 0) {
+        hpBar->hp = displayedHp;
+        hpBar->gainedHp = -displayedHp;
     }
     hpBar->task = SysTask_CreateOnMainQueue(Task_HealthbarUpdate, hpBar, 1000);
 }
@@ -5083,6 +5104,7 @@ static void Task_PlayerSelectItem(SysTask *task, void *data) {
         hpBar->hp = GetMonData(mon, MON_DATA_HP, NULL) - work->partyMenu->args->hpRestored;
         hpBar->maxHp = GetMonData(mon, MON_DATA_MAX_HP, NULL);
         hpBar->gainedHp = work->partyMenu->args->hpRestored;
+        hpBar->effPercent = 0;
         if (GetMonData(mon, MON_DATA_STATUS, NULL) == 0) {
             hpBar->status = 0;
         }

@@ -1935,7 +1935,7 @@ static void BattlePartyMenu_DrawHPBar(BattlePartyMenu *menu, int window, int slo
     u8 color = 1;
     u8 width = CalculateHpBarPixelsLength(mon->hp, mon->maxHp, 48);
 
-    switch (CalculateHpBarColor(mon->hp, mon->maxHp, 48)) {
+    switch (CalculateHpBarColor(mon->hp, mon->maxHp)) {
     case 0:
         ScheduleWindowCopyToVram(&menu->pageWindows[window]);
         return;
@@ -3219,7 +3219,7 @@ static int BattlePartyMenu_GetMonIconAnim(BattlePartyMenuMon *mon) {
     if (mon->status != PARTY_MON_STATUS_ICON_OK && mon->status != PARTY_MON_STATUS_ICON_FNT) {
         return 5;
     }
-    switch (CalculateHpBarColor(mon->hp, mon->maxHp, 48)) {
+    switch (CalculateHpBarColor(mon->hp, mon->maxHp)) {
     case 4:
         return 1;
     case 3:

@@ -1040,7 +1040,7 @@ static void Task_UpdateCriticalHpMusic(SysTask *task, void *data) {
         if ((!OpponentData_GetInputMode(opponentData) && !(BattleSystem_GetBattleSpecial(battleSystem) & BATTLE_SPECIAL_RECORDING))
             || (!BattleSystem_GetFieldSide(battleSystem, i) && (BattleSystem_GetBattleSpecial(battleSystem) & BATTLE_SPECIAL_RECORDING))) {
             BattleHpBar *hpBar = OpponentData_GetHpBar(opponentData);
-            if (hpBar && CalculateHpBarColor(hpBar->hp, hpBar->maxHp, 48) == 1) {
+            if (hpBar && CalculateHpBarColor(hpBar->hp, hpBar->maxHp) == 1) {
                 criticalMask |= MaskOfFlagNo(i);
             }
         }

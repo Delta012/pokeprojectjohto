@@ -1266,8 +1266,8 @@ static void BattleCastlePartyApp_InitGraphics(BattleCastlePartyApp *app) {
         }
         hp = GetMonData(mon, MON_DATA_HP, NULL);
         maxHp = GetMonData(mon, MON_DATA_MAX_HP, NULL);
-        iconAnim = BattleCastlePartyApp_GetMonIconHpPalette(app, CalculateHpBarColor(hp, maxHp, 48));
-        app->hpBars[i] = BattleCastleSprite_New(&app->spriteGfx, 0, 0, 0, BattleCastlePartyApp_GetHpBarAnimSeq(app, CalculateHpBarColor(hp, maxHp, 48)), iconX, 78, 3, 0);
+        iconAnim = BattleCastlePartyApp_GetMonIconHpPalette(app, CalculateHpBarColor(hp, maxHp));
+        app->hpBars[i] = BattleCastleSprite_New(&app->spriteGfx, 0, 0, 0, BattleCastlePartyApp_GetHpBarAnimSeq(app, CalculateHpBarColor(hp, maxHp)), iconX, 78, 3, 0);
         app->monIcons[i] = BattleCastleSprite_New(&app->spriteGfx, i + 10, 10, 5, iconAnim, iconX, 58, 2, 0);
         BattleCastleSprite_SetMonIconPalette(app->monIcons[i], Party_GetMonByIndex(app->party, i));
     }
@@ -2126,8 +2126,8 @@ static int BattleCastlePartyApp_PlayActionEffect(BattleCastlePartyApp *app, u32 
     mon = Party_GetMonByIndex(app->party, slot);
     hp = GetMonData(mon, MON_DATA_HP, NULL);
     maxHp = GetMonData(mon, MON_DATA_MAX_HP, NULL);
-    iconPalette = BattleCastlePartyApp_GetMonIconHpPalette(app, CalculateHpBarColor(hp, maxHp, 48));
-    hpBarSeq = BattleCastlePartyApp_GetHpBarAnimSeq(app, CalculateHpBarColor(hp, maxHp, 48));
+    iconPalette = BattleCastlePartyApp_GetMonIconHpPalette(app, CalculateHpBarColor(hp, maxHp));
+    hpBarSeq = BattleCastlePartyApp_GetHpBarAnimSeq(app, CalculateHpBarColor(hp, maxHp));
 
     switch (action) {
     case CASTLE_PARTY_ACTION_HEAL_RANK_UP:

@@ -420,6 +420,7 @@ static void FieldMap_UpdateFrame(FieldSystem *fieldSystem, u8 flag) {
 
     AreaLightManager_UpdateActiveTemplate(fieldSystem->areaLightManager);
     TimeOfDayPropAnimManager_Update(fieldSystem->timeOfDayPropAnims);
+    FieldCamera_SyncOption(fieldSystem);
     FieldCameraShift_Update(fieldSystem->cameraShift);
     Signpost_DoCurrentCommand(fieldSystem);
 

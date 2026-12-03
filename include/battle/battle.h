@@ -327,6 +327,9 @@ typedef struct BattleContext {
     u8 expShareOn;
     int expDeferred;
     u32 expEarnFlags[2];
+    // player-side party slots that entered battle this fight; the exp getter
+    // hides "X gained Exp." for Exp. Share earners outside this mask
+    u32 expEnteredFlags;
     NarcId scriptNarcId;
     int scriptFileId;
     int scriptSeqNo;
@@ -373,6 +376,7 @@ typedef struct BattleContext {
     int movePower;
     int powerMultiplier;
     int hpCalc;
+    u16 hpDrainEffect[4]; // type-effectiveness of the move that last damaged each battler (10=1/4x..160=4x, 40=neutral, 0=none); read and cleared by its healthbar update
     int moveType;
     int moveAnimVariant;
     int prizeMoneyValue;
@@ -480,6 +484,7 @@ typedef struct BattleHpBar {
     u8 showHpNumbers : 1;
     SysTask *sysTask;
     u16 bobAngle;
+    u16 effPercent; // type-effectiveness of the damaging move, scales the gauge drain speed (0 = neutral)
 } BattleHpBar;
 
 typedef struct BallThrow BallThrow;

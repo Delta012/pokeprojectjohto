@@ -596,7 +596,7 @@ static void BugContestSwapMon_DrawHpBar(Window *window, u16 hp, u16 maxHp) {
     u8 tile;
     u8 i;
 
-    switch (CalculateHpBarColor(hp, maxHp, 48)) {
+    switch (CalculateHpBarColor(hp, maxHp)) {
     case 0:
     case 3:
     case 4:

@@ -2629,7 +2629,7 @@ static ManagedSprite *BattleInput_SetPokemonIcon(BattleInput *battleInput, Pokem
     } else if (status == 3) {
         anim = 5;
     } else {
-        switch (CalculateHpBarColor(hp, maxHp, 48)) {
+        switch (CalculateHpBarColor(hp, maxHp)) {
         case 4:
             anim = 1;
             break;

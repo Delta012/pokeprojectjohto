@@ -1873,7 +1873,7 @@ static u32 LinkBattleScreen_GetMonIconAnim(LinkBattleScreen *screen, u32 index) 
     if (screen->monInfo[index].statusIcon != PARTY_MON_STATUS_ICON_OK && screen->monInfo[index].statusIcon != PARTY_MON_STATUS_ICON_UNSET) {
         return 5;
     }
-    switch (CalculateHpBarColor(hp, screen->monInfo[index].maxHp, 48)) {
+    switch (CalculateHpBarColor(hp, screen->monInfo[index].maxHp)) {
     case 4:
         return 1;
     case 3:
@@ -2050,7 +2050,7 @@ static void LinkBattleScreen_PrintMonHp(LinkBattleScreen *screen, MsgData *unuse
 
 static void LinkBattleScreen_DrawMonHpBar(LinkBattleScreen *screen, int index) {
     Window *window = &screen->partyWindows[index * 4 + 3];
-    int color = CalculateHpBarColor(screen->monInfo[index].hp, screen->monInfo[index].maxHp, 48);
+    int color = CalculateHpBarColor(screen->monInfo[index].hp, screen->monInfo[index].maxHp);
     switch (color) {
     case 3:
     case 4:

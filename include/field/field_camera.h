@@ -7,6 +7,7 @@ typedef struct FieldCameraShift FieldCameraShift;
 
 void FieldCamera_Create(const VecFx32 *target, FieldSystem *fieldSystem, u32 presetNo, BOOL withHistory);
 void FieldCamera_Delete(FieldSystem *fieldSystem);
+void FieldCamera_SyncOption(FieldSystem *fieldSystem);
 void FieldCameraShift_Start(FieldCameraShift *shift, u8 mode);
 void FieldCameraShift_Update(FieldCameraShift *shift);
 

@@ -5,6 +5,9 @@
 #include "camera.h"
 #include "field_system.h"
 #include "heap.h"
+#include "options.h"
+#include "player_avatar.h"
+#include "player_data.h"
 
 #define FIELD_CAMERA_PRESET_COUNT 17
 
@@ -214,6 +217,174 @@ static const FieldCameraPreset sFieldCameraPresets[FIELD_CAMERA_PRESET_COUNT] = 
      },
 };
 
+// Overworld camera used when the 3D Camera option is On: every preset becomes
+// the same high-angle perspective view; rows stay indexed by presetNo.
+static const FieldCameraPreset sFieldCameraPresets3D[FIELD_CAMERA_PRESET_COUNT] = {
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+    {
+     .distance = FX32_CONST(357.6044921875),
+     .angle = { .x = 0xE323 },
+     .perspectiveType = CAMERA_PERSPECTIVE_TYPE_PERSPECTIVE,
+     .perspectiveAngle = 0x0AB0,
+     .clipNear = FX32_CONST(150),
+     .clipFar = FX32_CONST(900),
+     .lookAtOffset = { 0, 0, 0 },
+     },
+};
+
+// Table the live camera was built from; FieldCameraShift_Start must use the
+// same one FieldCamera_Create chose (shift start angles come from it).
+static const FieldCameraPreset *sFieldCameraPresetsActive = sFieldCameraPresets;
+static BOOL sFieldCamera3DPresetsApplied = FALSE;
+
+// options.h stores camera3D as 0 = On; On selects the 3D preset table.
+static BOOL FieldCamera_Use3DPresets(Options *options) {
+    return Options_GetCamera3D(options) == 0;
+}
+
 static FieldCameraShift *FieldCameraShift_New(enum HeapID heapID);
 static void FieldCameraShift_Free(FieldCameraShift *shift);
 static void FieldCamera_InitShift(FieldSystem *fieldSystem, u32 presetNo);
@@ -222,8 +393,13 @@ static void FieldCameraShift_MoveLookAt(Camera *camera, const VecFx32 *offset, u
 static s32 FieldCameraShift_GetStepDelta(s32 value, s32 step, s32 total);
 
 void FieldCamera_Create(const VecFx32 *target, FieldSystem *fieldSystem, u32 presetNo, BOOL withHistory) {
-    const FieldCameraPreset *preset = &sFieldCameraPresets[presetNo];
+    BOOL use3DPresets = FieldCamera_Use3DPresets(Save_PlayerData_GetOptionsAddr(fieldSystem->saveData));
+    const FieldCameraPreset *preset;
+
     GF_ASSERT(presetNo < FIELD_CAMERA_PRESET_COUNT);
+    sFieldCameraPresetsActive = use3DPresets ? sFieldCameraPresets3D : sFieldCameraPresets;
+    sFieldCamera3DPresetsApplied = use3DPresets;
+    preset = &sFieldCameraPresetsActive[presetNo];
     fieldSystem->camera = Camera_New(HEAP_ID_FIELD1);
     Camera_Init_FromTargetDistanceAndAngle((VecFx32 *)target, preset->distance, &preset->angle, preset->perspectiveAngle, preset->perspectiveType, TRUE, fieldSystem->camera);
     Camera_SetStaticPtr(fieldSystem->camera);
@@ -241,6 +417,19 @@ void FieldCamera_Delete(FieldSystem *fieldSystem) {
     Camera_UnsetStaticPtr();
     Camera_History_Delete(fieldSystem->camera);
     Camera_Delete(fieldSystem->camera);
+}
+
+// Rebuilds the live camera when the 3D Camera option changed while the options
+// app was open; without this the field keeps the old camera until reload.
+void FieldCamera_SyncOption(FieldSystem *fieldSystem) {
+    BOOL use3DPresets = FieldCamera_Use3DPresets(Save_PlayerData_GetOptionsAddr(fieldSystem->saveData));
+    u32 presetNo = fieldSystem->cameraShift->presetNo;
+
+    if (use3DPresets == sFieldCamera3DPresetsApplied) {
+        return;
+    }
+    FieldCamera_Delete(fieldSystem);
+    FieldCamera_Create(PlayerAvatar_GetPositionVector(fieldSystem->playerAvatar), fieldSystem, presetNo, TRUE);
 }
 
 static FieldCameraShift *FieldCameraShift_New(enum HeapID heapID) {
@@ -285,7 +474,7 @@ void FieldCameraShift_Start(FieldCameraShift *shift, u8 mode) {
         }
         return;
     }
-    cameraPreset = &sFieldCameraPresets[shift->presetNo];
+    cameraPreset = &sFieldCameraPresetsActive[shift->presetNo];
     shift->mode = mode;
     shift->active = TRUE;
     if (sFieldCameraShiftMode == 0) {

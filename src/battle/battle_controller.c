@@ -705,6 +705,8 @@ void BattleController_EmitHealthbarUpdate(BattleSystem *battleSystem, BattleCont
     packet.hp = ctx->battleMons[battlerId].hp;
     packet.maxHp = ctx->battleMons[battlerId].maxHp;
     packet.gainedHp = ctx->hpCalc;
+    packet.effPercent = ctx->hpDrainEffect[battlerId];
+    ctx->hpDrainEffect[battlerId] = 0;
     if ((ctx->battleMons[battlerId].species == SPECIES_NIDORAN_F || ctx->battleMons[battlerId].species == SPECIES_NIDORAN_M) && !ctx->battleMons[battlerId].hasNickname) {
         packet.gender = MON_GENDERLESS;
     } else {
