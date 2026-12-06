@@ -9,9 +9,3 @@ $(PMTEL_BOOK_DAT): %.dat: $(PMTEL_BOOK_JSON) $(PMTEL_BOOK_TEMPLATE)
 	@$(RM) $*.o $*.s
 
 FS_RULE_OVERRIDES += $(PMTEL_BOOK_DAT)
-
-clean-pmtel-book:
-	$(RM) $(PMTEL_BOOK_DAT) $(PMTEL_BOOK_DAT:%.dat=%.c) $(PMTEL_BOOK_DAT:%.dat=%.o)
-
-.PHONY: clean-pmtel-book
-clean-filesystem: clean-pmtel-book

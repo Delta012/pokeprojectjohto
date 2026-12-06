@@ -22,9 +22,3 @@ DATA_NAMEIN_FILES := \
 	namein_00000018.NSCR.lz
 
 $(DATA_NAMEIN_NARC): $(addprefix $(DATA_NAMEIN_DIR)/,$(DATA_NAMEIN_FILES))
-
-clean-data-namein:
-	$(RM) $(DATA_NAMEIN_NARC) $(filter %.lz,$(addprefix $(DATA_NAMEIN_DIR)/,$(DATA_NAMEIN_FILES)))
-
-.PHONY: clean-data-namein
-clean-filesystem: clean-data-namein

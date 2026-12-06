@@ -5,12 +5,6 @@ PMS_AIKOTOBA_NARC := $(PMS_AIKOTOBA_STEM).narc
 
 PMS_AIKOTOBA_DEP  := $(PMS_AIKOTOBA_S:%.s=%.d)
 
-clean-pms-aikotoba:
-	$(RM) $(PMS_AIKOTOBA_NARC) $(PMS_AIKOTOBA_O) $(PMS_AIKOTOBA_DEP)
-
-.PHONY: clean-pms-aikotoba
-clean-filesystem: clean-pms-aikotoba
-
 ifeq ($(NODEP),)
 $(PMS_AIKOTOBA_NARC): %.narc: %.s
 $(PMS_AIKOTOBA_NARC): %.narc: %.s %.d

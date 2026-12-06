@@ -11,9 +11,3 @@ $(PPARK_NARC): %.narc: $(PPARK_JSON) $(PPARK_TEMPLATE)
 	@$(RM) $*.o $*.c
 
 $(PPARK_JSON): | $(WORK_DIR)/include/global.h
-
-clean-ppark:
-	$(RM) $(PPARK_NARC) $(PPARK_NARC:%.narc=%.c) $(PPARK_NARC:%.narc=%.o)
-
-.PHONY: clean-ppark
-clean-filesystem: clean-ppark

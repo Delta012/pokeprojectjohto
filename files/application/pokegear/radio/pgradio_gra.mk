@@ -68,9 +68,3 @@ VERSION101_SOPC_NCGR_FILES += \
 	$(PGRADIO_GRA_DIR)/pgradio_gra_00000037.NCGR \
 	$(PGRADIO_GRA_DIR)/pgradio_gra_00000038.NCGR \
 	$(PGRADIO_GRA_DIR)/pgradio_gra_00000039.NCGR
-
-clean-pgradio-gra:
-	$(RM) $(PGRADIO_GRA_NARC)
-
-.PHONY: clean-pgradio-gra
-clean-filesystem: clean-pgradio-gra

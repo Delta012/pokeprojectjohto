@@ -115,9 +115,3 @@ LEGEND_DEMO_FILES := \
 
 $(LEGEND_DEMO_NARC): $(addprefix $(LEGEND_DEMO_DIR)/,$(LEGEND_DEMO_FILES))
 	$(NARC) -cf $@ --index-namespace $(LEGEND_DEMO_DIR)
-
-clean-legend-demo:
-	$(RM) $(LEGEND_DEMO_NARC)
-
-.PHONY: clean-legend-demo
-clean-filesystem: clean-legend-demo

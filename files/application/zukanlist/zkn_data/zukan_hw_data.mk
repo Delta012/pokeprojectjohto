@@ -16,9 +16,3 @@ $(ZUKAN_HW_DATA_NARC) $(ZUKAN_HW_DATA_VER_NAIX): $(ZUKAN_HW_DATA_DIR)/zukan_hw_d
 $(ZUKAN_HW_DATA_NAIX): $(ZUKAN_HW_DATA_VER_NAIX)
 	$(SED) 's/_$(shortname)//g' $< > $@
 filesystem files_for_compile: $(ZUKAN_HW_DATA_NAIX)
-
-clean-zukan-hw-data:
-	$(RM) $(ZUKAN_HW_DATA_NARC) $(ZUKAN_HW_DATA_NAIX)
-
-.PHONY: clean-zukan-hw-data
-clean-filesystem: clean-zukan-hw-data

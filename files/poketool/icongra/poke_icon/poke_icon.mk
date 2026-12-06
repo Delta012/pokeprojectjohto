@@ -27,9 +27,3 @@ $(POKE_ICON_DIR)/%.NCGR: $(POKE_ICON_DIR)/%.png
 
 $(POKE_ICON_NARC): %.narc: $(POKE_ICON_PAL_OBJS) $(POKE_ICON_ANIM_OBJS) $(POKE_ICON_CELL_OBJS) $(POKE_ICON_ICON_OBJS)
 	$(NARC) -cf $@ --index-namespace $(POKE_ICON_DIR)
-
-clean-poke-icon:
-	$(RM) $(POKE_ICON_NARC) $(POKE_ICON_PAL_OBJS) $(POKE_ICON_ANIM_OBJS) $(POKE_ICON_CELL_OBJS) $(POKE_ICON_ICON_OBJS)
-
-.PHONY: clean-poke-icon
-clean-filesystem: clean-poke-icon

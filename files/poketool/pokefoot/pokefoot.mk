@@ -11,9 +11,3 @@ POKEFOOT_FILES := \
 
 CLOBBER_SIZE_VERSION101_128K_NCGR_FILES += $(POKEFOOT_NCGRS)
 $(POKEFOOT_NARC): $(addprefix $(POKEFOOT_DIR)/,$(POKEFOOT_FILES))
-
-.PHONY: clean-pokefoot
-clean-filesystem: clean-pokefoot
-
-clean-pokefoot:
-	$(RM) $(POKEFOOT_NCGRS) $(POKEFOOT_NARC)

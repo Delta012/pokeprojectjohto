@@ -44,9 +44,3 @@ VERSION101_SOPC_NCGR_FILES += \
 	$(PGCONF_GRA_DIR)/pgconf_gra_00000013.NCGR \
 	$(PGCONF_GRA_DIR)/pgconf_gra_00000014.NCGR \
 	$(PGCONF_GRA_DIR)/pgconf_gra_00000015.NCGR \
-
-clean-pgconf-gra:
-	$(RM) $(PGCONF_GRA_NARC)
-
-.PHONY: clean-pgconf-gra
-clean-filesystem: clean-pgconf-gra

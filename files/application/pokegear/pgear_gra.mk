@@ -87,9 +87,3 @@ VERSION101_SOPC_NCGR_FILES += \
 	$(PGEAR_GRA_DIR)/pgear_gra_00000051.NCGR \
 	$(PGEAR_GRA_DIR)/pgear_gra_00000052.NCGR \
 	$(PGEAR_GRA_DIR)/pgear_gra_00000053.NCGR
-
-clean-pgear-gra:
-	$(RM) $(PGEAR_GRA_NARC)
-
-.PHONY: clean-pgear-gra
-clean-filesystem: clean-pgear-gra

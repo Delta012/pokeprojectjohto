@@ -26,9 +26,3 @@ $(BTL_SUBSCRIPT_SCRIPT_BINS): %.bin: %.s
 endif
 
 $(BTL_SUBSCRIPT_SCRIPT_NARC): $(BTL_SUBSCRIPT_SCRIPT_BINS)
-
-clean-subscript:
-	$(RM) $(BTL_SUBSCRIPT_SCRIPT_NARC) $(BTL_SUBSCRIPT_SCRIPT_BINS) $(BTL_SUBSCRIPT_SCRIPT_OBJS) $(BTL_SUBSCRIPT_SCRIPT_DEPS)
-
-.PHONY: clean-subscript
-clean-filesystem: clean-subscript

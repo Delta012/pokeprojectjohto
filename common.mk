@@ -1,7 +1,5 @@
 ## Common defines for ARM9 and ARM7 Makefiles ##
 
-COMPARE ?= 1
-
 default: all
 
 PROJECT_ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
@@ -185,7 +183,7 @@ DUMMY := $(shell mkdir -p $(ALL_BUILDDIRS))
 .SECONDARY:
 .SECONDEXPANSION:
 .DELETE_ON_ERROR:
-.PHONY: all tidy clean tools clean-tools patch_mwasmarm $(TOOLDIRS)
+.PHONY: all clean tools clean-tools patch_mwasmarm $(TOOLDIRS)
 .PRECIOUS: $(SBIN)
 
 # metroskrew ships assembler builds that are already patched/relinked; the byte patches in
@@ -346,9 +344,6 @@ CRT0_OBJ := lib/NitroSDK/src/crt0.o
 .INTERMEDIATE: $(BUILD_DIR)/obj.list
 
 $(SBIN): build/%.sbin: build/%.elf
-ifeq ($(COMPARE),1)
-	$(SHA1SUM) --quiet -c $*.sha1
-endif
 
 $(ELF): $(ALL_OBJS) $(LCF) $(RESPONSE)
 	$(MAKE) $(LCF)

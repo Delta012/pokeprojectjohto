@@ -17,9 +17,3 @@ $(ZUKAN_ENC_NARC): %.narc: $(ZUKAN_ENC_JSON) $(ZUKAN_ENC_JSON_TXT)
 	$(WINE) $(MWAS) $(MWASFLAGS) -DPM_ASM -o $*.o $*.s
 	$(O2NARC) $*.o $@ -n -p 0x00
 	@$(RM) $*.o $*.s
-
-clean-zukan-enc:
-	$(RM) $(ZUKAN_ENC_PREF)_gold.narc $(ZUKAN_ENC_PREF)_silver.narc $(ZUKAN_ENC_NAIX)
-
-.PHONY: clean-zukan-enc
-clean-filesystem: clean-zukan-enc

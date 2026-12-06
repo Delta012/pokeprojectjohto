@@ -14,9 +14,3 @@ APPLICATION_RECORD_BIN  := $(wildcard $(APPLICATION_RECORD_DIR)/*.bin)
 
 $(APPLICATION_RECORD_NARC): $(APPLICATION_RECORD_BIN) $(APPLICATION_RECORD_NCLR)
 	$(NARC) -cf $@ --index-namespace $(APPLICATION_RECORD_DIR)
-
-clean-record:
-	$(RM) $(APPLICATION_RECORD_NARC)
-
-.PHONY: clean-record
-clean-filesystem: clean-record

@@ -19,7 +19,6 @@ ifeq ($(OS),Windows_NT)
   WINE :=
   GREP := grep -P
   SED := sed -r
-  SHA1SUM := sha1sum
   MKTEMP := mktemp
 else
   EXE :=
@@ -28,12 +27,10 @@ else
   ifeq ($(UNAME_S),Darwin)
     GREP := grep -E
     SED := gsed -r
-    SHA1SUM := shasum
     MKTEMP := gmktemp
   else
     GREP := grep -P
     SED := sed -r
-    SHA1SUM := sha1sum
     MKTEMP := mktemp
   endif
 endif

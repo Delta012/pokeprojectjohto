@@ -199,15 +199,13 @@ To build Pokemon SoulSilver, run `make soulsilver`. You do not need to clean you
 
 There are targets for building and testing changes to individual components without repackaging the ROM. For the ARM9 modules, run `make main`. For the ARM7 module, run `make sub`. For the filesystem, run `make filesystem`. To build these for SoulSilver, append `GAME_VERSION=SOULSILVER` to the appropriate command.
 
-At the end of building each of these, there is a checksum verification step. This makes sure that the final product is byte-for-byte equivalent to the retail ROM. To disable this, append `COMPARE=0` to your command.
-
 #### After updating this repository
 
-This repository is still in a volatile state, and several files may be moved around or renamed. If you update this repository and experience errors rebuilding, try the following troubleshooting steps, **one line at a time** until you get the non_npc_msg `build/heartgold.us/pokeheartgold.us.nds: OK`:
+This repository is still in a volatile state, and several files may be moved around or renamed. If you update this repository and experience errors rebuilding, try the following troubleshooting steps, **one line at a time**, until `make` succeeds:
 
 ```shell
-make tidy && make compare
-make clean && make compare
+make
+make clean && make
 ```
 
 If errors persist, report them in this repository.
@@ -227,8 +225,9 @@ byte-for-byte:
 | `heartgold.us/rom.sha1` | **pass**; `build/heartgold.us/pokeheartgold.us.nds` is 134217728 bytes, sha1 `4fcded0e2713dc03929845de631d0932ea2b5a37` |
 | `soulsilver.us/rom.sha1` | **pass**; `build/soulsilver.us/pokesoulsilver.us.nds` is 134217728 bytes, sha1 `f8dc38ea20c17541a43b58c5e6d18c1732c7e582` |
 
-`make` runs the checksum steps by default (`COMPARE ?= 1` in `common.mk`); `make COMPARE=0` skips
-them, which is what made it possible to iterate on the link while `main.sha1` still failed.
+The reference lists these gates consumed (`main.sha1`, `filesystem.sha1`, `scr_seq.sha1`,
+`sub/ichneumon_sub.sha1`) were removed along with the build gates; only `<game>.us/rom.sha1`
+remains, read by `tools/progress/progress.py` — never by `make`.
 
 `heartgold.us/rom.ini` and `soulsilver.us/rom.ini` are written the way `nitrorom pack` consumes
 them: `nitrorom` resolves every path in the INI and in the manifest against its working directory,
@@ -291,7 +290,7 @@ its own payload (see *Producer profiles*):
 
 `platform.mk` picks the archive through `SKREW_SYS` (`windows`/`linux`/`wine`), the makefiles name the
 launcher as `$(SKREW_BIN)/mwccarm$(EXE)`, and the producers read their host's pin section through
-`tools/devtools/mw_host.py`. `tools/metroskrew/` never carries over between hosts: `make clean` drops
+`tools/devtools/mw_host.py`. `tools/metroskrew/` never carries over between hosts: `make clean-skrew` drops
 it and `make` re-installs it for the host running the build, after which
 `reset_producer_pins.py --game <GAME>` has to run once there to add that host's pin section.
 
@@ -353,8 +352,8 @@ no rule can produce them — `files/pbr/personal.narc`, `files/data/ug_*.narc`,
 `files/poketool/pokegra/height.narc` and friends are shipped as
 bytes, exactly like `heartgold.us/rom_header_template.sbin`. A fresh checkout that lacks them dies
 with `nitroarc: could not stat input directory` and the filesystem gate stops at 265/384. The one
-apparent exception is `files/arc/headbutt.<game>.narc`: it sits in `files/arc/` next to the others and
-survives a Linux clean, but `files/arc/headbutt.mk` builds it (`jsonproc` → `mwasmarm` → `o2narc` from
+apparent exception is `files/arc/headbutt.<game>.narc`: it sits in `files/arc/` next to the others,
+but `files/arc/headbutt.mk` builds it (`jsonproc` → `mwasmarm` → `o2narc` from
 `headbutt.json` + `headbutt.json.txt`), so it is a product, not an input.
 
 They are also invisible to git by default: the root `.gitignore` has `*.narc`, and `files/.gitignore`
@@ -362,17 +361,8 @@ has `*.NCLR`. A negation in the root file cannot undo a pattern in a deeper one,
 negations (`!/files/pbr/personal.narc`, `!/itemtool/itemdata/item_icon/item_icon_003.NCLR`, …) live in
 the file that matches — 60 in `.gitignore`, 513 in `files/.gitignore`. With them in place a plain
 `git add .` stages a complete, buildable tree. On a case-insensitive filesystem `*.NCLR` also swallows
-the lowercase inputs `files/data/wm.nclr` and `files/data/pl_wm.nclr`, which `filesystem.mk:42,83` packs
-and both `filesystem.sha1` lists digest, so they carry their own negations too. The invariant worth
-re-checking after any `.gitignore` edit: every path named by a `*.sha1` list that *exists* in a cleaned
-tree must stay visible to git —
-
-    for L in heartgold.us/filesystem.sha1 scr_seq.sha1 heartgold.us/main.sha1 sub/ichneumon_sub.sha1; do
-      awk '{print $2}' "$L" | sed 's/^[*]//'
-    done | sort -u | while read -r p; do [ -f "$p" ] && printf '%s\n' "$p"; done \
-      | git check-ignore --no-index --stdin        # must print nothing
-
-The list they were generated from is kept in
+the lowercase inputs `files/data/wm.nclr` and `files/data/pl_wm.nclr`, which `filesystem.mk:42,83` packs,
+so they carry their own negations too. The list they were generated from is kept in
 `tools/devtools/shipped_inputs.txt` (571 entries: the 59 rule-less arcs, the arc leaves with no
 source, the 7 `files/data/*.NCLR` covered by `filesystem.mk:561`'s empty rule, and the 2 lowercase
 `wm.nclr` inputs);
@@ -384,24 +374,33 @@ is tracked with mode `100644`; `msg.mk:39` invokes it as `sh $(TOUCH_ONCE)` so n
 exec bit that no host reliably carries across a checkout.
 
 The same file list is what distinguishes a *cleaned* tree from a *cloned* tree: after `make clean`
-these 59 arcs are the only `.narc` files left, because the sweep only removes an arc whose input
-directory is present.
+these 59 arcs are the only `.narc` files left, because the sweep only removes files git ignores and
+the shipped arcs are tracked through their negations.
 
 ### Clean rebuild
 
-`make -j32 clean` costs the same as `make clean`: the three recursive phases (`tidy`,
-`clean-filesystem`, `clean-tools`) are invoked with `MAKEFLAGS=` cleared, which withholds both the
-parent's jobserver and the inherited `-j`, because the per-arc hooks overlap on scratch directories
-and only ever work when serialised. A bare `-j1` on those sub-makes serialises them as well, but each
-one then reports `warning: -j1 forced in submake: resetting jobserver mode`.
+`make clean` is one pass: `tools/devtools/clean_tree.sh` takes the file list from the checkout's own
+ignore rules — the root `.gitignore` names the product classes (`.narc`, `.naix`, `.bin`, `.o`, `.d`,
+`.lz`, graphics leaves, lcf/response, …) and each producer area carries a nested one
+(`files/msgdata/msg/.gitignore`, `files/msgdata/.gitignore`, `files/.gitignore`, …). It lists the
+paths under the build roots (`build sub lib files include asm src heartgold.us soulsilver.us`) that
+git ignores and that are not tracked (`git ls-files --others --ignored`), removes them, then prunes
+the directories that emptied. Tracked inputs — the negations listed in
+`tools/devtools/shipped_inputs.txt`, the `rom_header_template.sbin` blobs, every decompiled source —
+are never candidates: `git ls-files --others` never lists a tracked path, so `git status
+--untracked-files=no` shows no deleted file after a clean. A cleaned tree equals a fresh clone plus
+the downloaded toolchain and the built host tools, and a single script has nothing to serialise, so
+`make -j32 clean` is just `make clean`.
 
-`make clean` (or `make clean_heartgold` / `make clean_soulsilver`) removes everything this tree can
-regenerate: `build/` for both games, the host tools, the ARM7 tree, `lib/dsprot`, `lib/syscall`, the
-generated `fx_const.h`, the NitroFS products — per-arc bins, objects, dep files, `.naix`,
-`.diffarc`, and the 68 stripped serial copies under `files/a/`. It deliberately keeps the metroskrew
-payload under `tools/metroskrew/`: a downloaded, host-specific toolchain archive that no rule in this
-tree can produce, whose re-fetch costs a download, and which `tools/metroskrew/**` keeps out of git
-anyway. It is dropped only on request, `make clean-skrew`.
+`make clean` (or `make clean_heartgold` / `make clean_soulsilver` — the same sweep, kept as
+convenience spellings) removes everything `make` can rebuild outside `tools/`: `build/` for both
+games, the ARM7 tree, `lib/dsprot`, `lib/syscall`, the generated `fx_const.h`, the NitroFS products —
+per-arc bins, objects, dep files, `.naix`, `.diffarc`, and the stripped serial copies under
+`files/a/` — plus the directories a build leaves empty. It deliberately keeps the built host tools
+and the metroskrew payload under `tools/metroskrew/`: a downloaded, host-specific toolchain archive
+that no rule in this tree can produce, whose re-fetch costs a download, and which
+`tools/metroskrew/**` keeps out of git anyway. They are dropped only on request, `make clean-tools`
+and `make clean-skrew`.
 
 The payload is host-specific, and building the same checkout from the other host swaps it for a
 Linux one without complaint. The symptom is a failed compile with
@@ -419,63 +418,29 @@ payload that belongs to the other host (`make clean-skrew`) and run `reset_produ
 the new host to add its toolchain pin section (see *Producer
 profiles*); `make clean` then `make` alone is otherwise the full cycle.
 
-The per-arc `clean-<arc>` hooks under `files/` name only the bins and the `.narc` their mk declares,
-so `clean-filesystem` now also runs `tools/devtools/clean_filesystem.sh`, which removes the rest:
-graphics leaves and their `.lz` siblings that the generic `%.NCGR: %.png` / `%.NCLR: %.pal` /
-`%.lz: %` rules write next to their source, the `.narc` of any arc that has a source directory
-(including the other game's, which a per-game `NAIXS` list cannot cover), and the `.bin`/`.o`/`.c`/`.d`
-intermediates the arc tools leave behind. The test for removability is that a rule can rebuild the
-file, so each removal is driven off a source that exists in the tree; the script names the few tracked
-binaries this tree ships even though their source is decompiled (`preview_graphic/*.NSCR`,
-`camera_viewfinder.NSCR`) as exceptions. After `make clean`, `git status` lists no deleted tracked
-file. Removals are batched — candidates go into one temporary list that a few `xargs` calls clear —
-because naming each candidate to its own `rm` (about ten thousand spawns: 3403 `.png`/`.pal` sources
-times four possible outputs, 2663 source stems, 1703 arc directories) spent 35 s of the 44 s that
-`make clean` took on MSYS2, against 2.6 s on Linux. One class survives by construction: side products
-whose names are not the stem of any source, such as
-`files/application/zukanlist/zkn_data/zukan_hw_data/zukan_hw_data_1.bin`, which `csv2bin` writes next
-to `zukan_hw_data.bin` and no rule names; a fresh clone lacks them and still reaches 384/384, so they
-are inert.
-
 Two upstream clean hooks assumed an author's working directory rather than a checkout.
 `clean-tools` invoked `tools/asmdiff/asmdiff.sh -c` directly, but that helper is gitignored upstream
-(`.gitignore` names `asmdiff.sh`), so on a fresh clone `make clean` died with "No such file or
+(`.gitignore` names `asmdiff.sh`), so on a fresh clone `make clean-tools` died with "No such file or
 directory" and left the host-tool objects behind; it now runs through `sh` and is skipped when the
 helper is absent. And `tools/nitroarc/Makefile` compiles with `-MMD` but never listed the depfiles it
 writes, so nine `.d` files survived every clean; its `clean` now names them. A third was
-host-specific: `files/arc/headbutt.mk` removed its products as `$(HEADBUTT_DIR).$(bn).na{rc,ix}`, and
-brace expansion is a bash feature — under `/bin/sh = dash` the pattern reaches `rm` literally, so a
-Linux `make clean` never deleted the built `headbutt.<game>.narc` and `.naix` while a Windows one did.
-It now names both extensions. A fourth was environmental: `tools/nitroarc/Makefile` removed only
-`nitroarc$(EXE)`, and `EXE` is decided per make invocation by `platform.mk`'s
-`ifeq ($(OS),Windows_NT)` — a sub-make does not inherit it — so a binary linked as `nitroarc` by a
-shell that does not export `OS` survived a `make clean` from a shell that does. Its clean rule, and
-`tools/mwasmarm_patcher`'s, now name both spellings, since `$(EXE)` is a per-invocation fact rather a
-property of the tree.
-
-`.naix` is deliberately *not* swept. The version-specific ones (`zukan_hw_data_gold.naix`,
-`zukan_enc_silver.naix`, …) have no rule of their own — `filesystem.mk` declares `%.naix: %.narc`
-with no recipe, and the file is a side product of `csv2bin`, which only writes it while rebuilding the
-arc's bins (`CSV2BINFLAGS` carries `--naix`). Deleting one leaves a prerequisite make cannot make, and
-the `sed 's/_gold//g'` rule in `files/application/zukanlist/zkn_data/zukan_hw_data.mk` then reads a
-missing input; that is how the first version of the script broke an otherwise clean build.
-
-`clean` runs its phases with `-j1` regardless of the `-j` on the command line: the per-arc hooks
-overlap on scratch directories (`clean-pokegra` removes `files/poketool/pokegra/build-pokegra` with
-`rm -r` while other hooks and the sweep script delete files inside it), so a parallel clean fails with
-`rm: cannot remove '…/build-pokegra': Directory not empty`.
+environmental: `tools/nitroarc/Makefile` removed only `nitroarc$(EXE)`, and `EXE` is decided per make
+invocation by `platform.mk`'s `ifeq ($(OS),Windows_NT)` — a sub-make does not inherit it — so a
+binary linked as `nitroarc` by a shell that does not export `OS` survived a `make clean-tools` from a
+shell that does. Its clean rule, and `tools/mwasmarm_patcher`'s, now name both spellings, since
+`$(EXE)` is a per-invocation fact rather a property of the tree.
 
 Build with `make -j$(nproc)`; `nproc` is coreutils, so it resolves in MSYS2 and Linux (the
 compilers are small processes, 32 threads need no more memory than 8). Work one game at a time —
 `GAME_VERSION=HEARTGOLD` while developing, and the `SOULSILVER` pass at the end: `build/` and the
 generated products under `files/` are one shared space, so a second concurrent build in the same
 checkout deletes and overwrites the first one's artifacts (and `make clean` wipes both games at
-once, `tidy` removes the whole `build/` directory). Never run two builds in the same tree at the
+once). Never run two builds in the same tree at the
 same time. `sub filesystem` is the fast pair to re-run while iterating (10 s), `main` relinks the
 ARM9 and the 129 overlays in about 30 s, and the ROM pack step takes about another 35 s.
 
 A clean-tree rebuild reproduces both ROMs. `make -j$(nproc) GAME_VERSION=HEARTGOLD clean` then
-`make -j$(nproc) GAME_VERSION=HEARTGOLD COMPARE=1 all`: 18 min 45 s to
+`make -j$(nproc) GAME_VERSION=HEARTGOLD all`: 18 min 45 s to
 `build/heartgold.us/pokeheartgold.us.nds` with `main.sha1` 130/130, `filesystem.sha1` 384/384,
 `rom.sha1` OK, `sub` OK and `git status` clean (the same build at `-j8` takes 21 min 21 s; system
 time exceeds user time here, so extra jobs buy about 12 %, not 4×). The `SOULSILVER` pass takes
@@ -486,7 +451,7 @@ about 23 min and reproduces `build/soulsilver.us/pokesoulsilver.us.nds` the same
 On Linux with the toolchain installed, run `make progress`. On macOS, use
 `./scripts/build.sh progress`.
 
-`progress` refreshes the selected ROM with `COMPARE=1`, checks the original
+`progress` builds the selected ROM, checks the original
 SHA1, and generates `build/progress/treemap.svg` and `progress.json`. The
 standalone SVG opens in a browser and shows file details on hover. The JSON
 contains every object, module, CPU, byte count, source path, and category.

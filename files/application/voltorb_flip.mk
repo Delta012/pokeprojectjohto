@@ -31,9 +31,3 @@ CLOBBER_SIZE_VERSION101_NCGR_FILES += \
 
 $(VOLTORB_FLIP_DIR).narc: $(addprefix $(VOLTORB_FLIP_DIR)/,$(VOLTORB_FLIP_FILES))
 	$(NARC) -cf $@ --index-namespace $(VOLTORB_FLIP_DIR)
-
-clean-voltorb-flip:
-	$(RM) $(VOLTORB_FLIP_DIR).narc $(VOLTORB_FLIP_DIR)/*.lz
-
-.PHONY: clean-voltorb-flip
-clean-filesystem: clean-voltorb-flip

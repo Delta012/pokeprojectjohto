@@ -6,7 +6,6 @@ POKEGRA_NARC := $(POKEGRA_DIR)/pokegra.narc
 POKEGRA_GFX_FLAGS_SPRITE := -scanfronttoback -handleempty
 POKEGRA_GFX_FLAGS_PAL := -bitdepth 8 -nopad -comp 10
 
-
 # data/graphics/number/female/back.png
 POKEGRA_FEMALE_BACK_FILES := $(wildcard $(POKEGRA_SPRITES_DIR)/*/female/back.png)
 POKEGRA_FEMALE_BACK_OBJS := $(patsubst $(POKEGRA_SPRITES_DIR)/%/female/back.png,$(POKEGRA_BUILD_DIR)/%-00.NCGR,$(POKEGRA_FEMALE_BACK_FILES))
@@ -55,14 +54,7 @@ $(POKEGRA_BUILD_DIR)/%-05.NCLR: $(POKEGRA_SPRITES_DIR)/%/male/back.png
 		$(GFX) $(patsubst $(POKEGRA_SPRITES_DIR)/%/male/back.png,$(POKEGRA_SPRITES_DIR)/%/female/back.png,$<) $@ $(POKEGRA_GFX_FLAGS_PAL); \
 	fi
 
-
 $(POKEGRA_NARC): %.narc: $(POKEGRA_FEMALE_BACK_OBJS) $(POKEGRA_MALE_BACK_OBJS) $(POKEGRA_FEMALE_FRONT_OBJS) $(POKEGRA_MALE_FRONT_OBJS) $(POKEGRA_NORMAL_PALS) $(POKEGRA_SHINY_PALS)
 	cp $(POKEGRA_SPRITES_DIR)/0000/4_0004.NCLR $(POKEGRA_BUILD_DIR)/0000-04.NCLR
 	cp $(POKEGRA_SPRITES_DIR)/0000/4_0005.NCLR $(POKEGRA_BUILD_DIR)/0000-05.NCLR
 	$(NARC) -cf $@ --index-namespace $(POKEGRA_BUILD_DIR)
-
-clean-pokegra:
-	$(RM) -r $(POKEGRA_NARC) $(POKEGRA_BUILD_DIR)
-
-.PHONY: clean-pokegra
-clean-filesystem: clean-pokegra

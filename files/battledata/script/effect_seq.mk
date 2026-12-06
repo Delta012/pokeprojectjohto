@@ -26,9 +26,3 @@ $(EFFECT_SCRIPT_BINS): %.bin: %.s
 endif
 
 $(EFFECT_SCRIPT_NARC): $(EFFECT_SCRIPT_BINS)
-
-clean-effect-seq:
-	$(RM) $(EFFECT_SCRIPT_NARC) $(EFFECT_SCRIPT_BINS) $(EFFECT_SCRIPT_OBJS) $(EFFECT_SCRIPT_DEPS)
-
-.PHONY: clean-effect-seq
-clean-filesystem: clean-effect-seq

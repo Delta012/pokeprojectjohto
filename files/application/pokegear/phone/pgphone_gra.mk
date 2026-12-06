@@ -80,9 +80,3 @@ VERSION101_SOPC_NCGR_FILES += \
 	$(PGPHONE_GRA_DIR)/pgphone_gra_00000043.NCGR \
 	$(PGPHONE_GRA_DIR)/pgphone_gra_00000044.NCGR \
 	$(PGPHONE_GRA_DIR)/pgphone_gra_00000045.NCGR
-
-clean-pgphone-gra:
-	$(RM) $(PGPHONE_GRA_NARC)
-
-.PHONY: clean-pgphone-gra
-clean-filesystem: clean-pgphone-gra

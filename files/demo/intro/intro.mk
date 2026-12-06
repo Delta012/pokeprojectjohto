@@ -71,9 +71,3 @@ INTRO_DEMO_FILES := \
 
 $(INTRO_DEMO_NARC): $(addprefix $(INTRO_DEMO_DIR)/,$(INTRO_DEMO_FILES))
 	$(NARC) -cf $@ --index-namespace $(INTRO_DEMO_DIR)
-
-clean-intro:
-	$(RM) $(INTRO_DEMO_NARC)
-
-.PHONY: clean-intro
-clean-filesystem: clean-intro

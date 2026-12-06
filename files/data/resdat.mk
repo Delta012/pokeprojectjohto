@@ -12,9 +12,3 @@ $(DATA_RESDAT_BIN): %.bin: %.json $(DATA_RESDAT_DIR).json.txt | $(WORK_DIR)/incl
 
 $(DATA_RESDAT_NARC): $(DATA_RESDAT_BIN)
 	$(NARC) -cf $@ --index-namespace $(DATA_RESDAT_DIR)
-
-clean-resdat:
-	$(RM) $(DATA_RESDAT_NARC) $(DATA_RESDAT_BIN)
-
-.PHONY: clean-resdat
-clean-filesystem: clean-resdat

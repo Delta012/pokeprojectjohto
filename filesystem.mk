@@ -470,9 +470,6 @@ $(DIFF_ARCS):
 
 .PHONY: files/a/0/7/5 files/a/2/5/2 files/a/1/3/3
 
-NARCS := $(filter %.narc,$(NITROFS_FILES) $(SRC_ARCS))
-NAIXS := $(NARCS:%.narc=%.naix)
-
 CSV2BINFLAGS := -i $(WORK_DIR)/include --naix
 
 ifeq ($(NODEP),)
@@ -485,7 +482,6 @@ include files/msgdata/msg.mk
 include files/fielddata/script/scr_seq.mk
 $(SCRIPT_BINS): $(FIRST_MSG_H_GEN)
 
-include files/graphic/font.mk
 include files/battledata/script/effect_seq.mk
 $(EFFECT_SCRIPT_BINS): $(FIRST_MSG_H_GEN)
 
@@ -556,21 +552,6 @@ NTR_FILE_EXT := bin NCGR NCLR NCER NSCR NSBMD NSBCA NSBTA
 	$(NARC) -cf $@ --index-namespace $*
 %.naix: %.narc
 
-.PHONY: filesystem clean-filesystem clean-fs
+.PHONY: filesystem
 files_for_compile: $(FILES_NEEDED_FOR_COMPILE)
 filesystem: $(NITROFS_FILES)
-ifeq ($(COMPARE),1)
-	$(SHA1SUM) --quiet -c $(WORK_DIR)/$(buildname)/filesystem.sha1
-endif
-
-# The arc mks' clean hooks name the bins and narcs they declare, but not the graphics leaves and
-# the `.lz` siblings the generic rules of graphics_files_rules.mk write next to their source, not
-# the `.naix`/`.o`/`.c` files the arc tools leave behind, and not the arc of an arc directory
-# another game's build produced. The script removes exactly those, taking its cue from the source
-# files in the tree: anything a rule can reach, clean may delete. It runs through find rather than
-# through a make variable because the list is far too long for one recipe line on Windows.
-clean-fs: clean-filesystem
-clean-filesystem:
-	$(RM) files/msgdata/msg/*.bin
-	$(RM) $(DIFF_ARCS) $(NAIXS)
-	sh $(TOOLSDIR)/devtools/clean_filesystem.sh

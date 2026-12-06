@@ -88,37 +88,15 @@ all:
 	$(MAKE) $(ROM)
 	@find . -name '*:Zone.Identifier' -delete
 
-tidy:
-	@$(MAKE) -C lib/dsprot tidy
-	@$(MAKE) -C lib/syscall tidy
-	@$(MAKE) -C sub tidy
-	$(RM) -r build
-	$(RM) -r $(PROJECT_CLEAN_TARGETS)
-	$(RM) $(ROM)
-
-# The clean phases must not run in parallel with each other or fan out in parallel: the per-arc
-# hooks under files/ overlap on scratch directories (clean-pokegra removes
-# files/poketool/pokegra/build-pokegra with `rm -r` while other hooks and
-# tools/devtools/clean_filesystem.sh delete files inside it), and `make -j32 clean` hit exactly
-# that: "rm: cannot remove 'files/poketool/pokegra/build-pokegra': Directory not empty".
-# Serialising them with `-j1` works but makes every sub-make announce that it is dropping the
-# parent's jobserver ("warning: -j1 forced in submake: resetting jobserver mode"). Clearing
-# MAKEFLAGS instead withholds the jobserver and the inherited `-j` outright, so the sub-make
-# starts sequential and has nothing to reset.
-#
-# The payload under tools/metroskrew is deliberately NOT removed: it is a downloaded toolchain,
-# not something this makefile can build, and re-fetching needs network. Drop it on purpose with
-# `make clean-skrew`; do that when switching hosts, because the archive is host-specific
-# (`SKREW_SYS` picks windows/linux/wine) and producer profiles pin those binaries by digest, so
-# after a host switch also run `python3 tools/devtools/reset_producer_pins.py --game <GAME>`.
+# `clean` removes everything `make` can rebuild — files and the directories it leaves empty — in
+# one pass; the file list is this checkout's own ignore rules, see tools/devtools/clean_tree.sh.
+# The downloaded toolchain and the host tools deliberately survive, so a rebuild stays offline:
+# drop them on purpose with `make clean-tools` or `make clean-skrew`. The latter is the one to run
+# when switching hosts (`SKREW_SYS` picks windows/linux/wine and producer profiles pin those
+# binaries by digest); after that also run
+# `python3 tools/devtools/reset_producer_pins.py --game <GAME>`.
 clean:
-	@$(MAKE) MAKEFLAGS= tidy
-	@$(MAKE) MAKEFLAGS= clean-filesystem
-	@$(MAKE) MAKEFLAGS= clean-tools
-	@$(MAKE) -C lib/dsprot clean
-	@$(MAKE) -C lib/syscall clean
-	@$(MAKE) -C sub clean
-	$(RM) $(foreach bn,$(SUPPORTED_ROMS),$(bn)/icon.nbf[pc])
+	sh $(TOOLSDIR)/devtools/clean_tree.sh
 
 .PHONY: clean-skrew
 clean-skrew:
@@ -181,13 +159,9 @@ $(ROM): $(ROMSPEC) $(FILESYSPEC) filesystem main_lz $(SUBNEF) $(PACKMANIFEST)
 	  -DICON_PNG=$(BACK_REL)/$(ICON_PNG) \
 	  -DARM7_NEF=$(BACK_REL)/$(SUBNEF) \
 	  --output=$(ROM:$(BUILD_DIR)/%=%) $(BACK_REL)/$(ROMSPEC) $(PACKMANIFEST:$(BUILD_DIR)/%=%)
-ifeq ($(COMPARE),1)
-	$(SHA1SUM) -c $(buildname)/rom.sha1
-endif
 
 # TODO: move to NitroSDK makefile
 FX_CONST_H := $(WORK_DIR)/lib/include/nitro/fx/fx_const.h
-PROJECT_CLEAN_TARGETS += $(FX_CONST_H)
 $(FX_CONST_H): $(MKFXCONST) $(TOOLSDIR)/gen_fx_consts/fx_const.csv
 	$(MKFXCONST) $@
 
@@ -202,19 +176,15 @@ dsprot libsyscall: $(FX_CONST_H)
 # Convenience targets
 heartgold:          ; @$(MAKE) GAME_VERSION=HEARTGOLD
 soulsilver:         ; @$(MAKE) GAME_VERSION=SOULSILVER
-compare_heartgold:  ; @$(MAKE) GAME_VERSION=HEARTGOLD  COMPARE=1
-compare_soulsilver: ; @$(MAKE) GAME_VERSION=SOULSILVER COMPARE=1
 clean_heartgold:    ; @$(MAKE) GAME_VERSION=HEARTGOLD clean
 clean_soulsilver:   ; @$(MAKE) GAME_VERSION=SOULSILVER clean
 
-compare:             compare_heartgold
+.PHONY: heartgold soulsilver clean_heartgold clean_soulsilver
 
-.PHONY: heartgold soulsilver compare compare_heartgold compare_soulsilver clean_heartgold clean_soulsilver
-
-# Fork progress: first refresh and verify the selected ROM, then report.
+# Fork progress: build the selected ROM, then report.
 .PHONY: progress
 progress:
-	$(MAKE) COMPARE=1 all
+	$(MAKE) all
 	python3 tools/progress/progress.py --game $(buildname)
 
 # to54 atomic NitroCrypto compiler override

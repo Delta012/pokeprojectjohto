@@ -15,10 +15,3 @@ GUINNESS_FILES := \
 
 $(GUINNESS_NARC): $(addprefix $(GUINNESS_DIR)/,$(GUINNESS_FILES))
 	$(NARC) -cf $@ --index-namespace $(GUINNESS_DIR)
-
-clean-guinness:
-	$(RM) $(GUINNESS_NARC) \
-	$(addprefix $(GUINNESS_DIR)/,$(filter %.lz,$(GUINNESS_FILES)))
-
-.PHONY: clean-guinness
-clean-filesystem: clean-guinness

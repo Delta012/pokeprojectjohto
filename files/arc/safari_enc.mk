@@ -6,7 +6,3 @@ $(SAFARI_ENC_NARC): $(SAFARI_ENC_JSON) $(SAFARI_ENC_JSON).txt
 	$(WINE) $(MWAS) $(MWASFLAGS) -o $*.o $*.s
 	$(O2NARC) $*.o $@
 	@$(RM) $*.s $*.o
-
-.PHONY: clean-safari-enc
-clean-safari-enc:
-	rm -f $(SAFARI_ENC_NARC)

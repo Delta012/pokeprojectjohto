@@ -26,9 +26,3 @@ $(MOVE_SCRIPT_BINS): %.bin: %.s
 endif
 
 $(MOVE_SCRIPT_NARC): $(MOVE_SCRIPT_BINS)
-
-clean-move-seq:
-	$(RM) $(MOVE_SCRIPT_NARC) $(MOVE_SCRIPT_BINS) $(MOVE_SCRIPT_OBJS) $(MOVE_SCRIPT_DEPS)
-
-.PHONY: clean-move-seq
-clean-filesystem: clean-move-seq

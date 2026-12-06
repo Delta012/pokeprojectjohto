@@ -12,8 +12,3 @@ $(ZUKAN_DATA_NARC): %.narc: $(ZUKAN_DATA_JSON) $(ZUKAN_DATA_JSON_TXT)
 	$(WINE) $(MWAS) $(MWASFLAGS) -DGIRA -DPM_ASM -o $*_gira.o $*.s
 	$(O2NARC) $*_gira.o $*_gira.narc -N -p 0xFF
 	@$(RM) $*.o $*_gira.o $*.s
-
-clean-zukan-data:
-	$(RM) $(ZUKAN_DATA_NARC) $(ZUKAN_DATA_GIRA_NARC)
-.PHONY: clean-zukan-data
-clean-filesystem: clean-zukan-data

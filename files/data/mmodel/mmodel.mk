@@ -13,9 +13,3 @@ $(MMODEL_BINS): %.bin: %.json $(MMODEL_ROOT).json.txt
 	$(WINE) $(MWAS) $(MWASFLAGS) -c -o $*.o $*.s
 	$(OBJCOPY) -O binary $*.o $@
 	@$(RM) $*.o $*.s
-
-clean-mmodel:
-	$(RM) $(MMODEL_NARC) $(MMODEL_BINS)
-
-.PHONY: clean-mmodel
-clean-filesystem: clean-mmodel
