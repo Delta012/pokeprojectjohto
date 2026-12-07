@@ -381,6 +381,11 @@
 .public BtlCmd_222
 .public BtlCmd_223
 .public BtlCmd_EndScript
+.public BtlCmd_PrintAttackMessageAndPlayMoveAnimation
+.public BtlCmd_PrintBufferedMessageAndPlayBattleAnimation
+.public BtlCmd_PrintBufferedMessageAndPlayBattleAnimationFromVar
+.public BtlCmd_PrintMessageAndPlayBattleAnimation
+.public BtlCmd_TryInflictStatusCondition
 .public BattleScriptReadWord
 .public Task_GetExp
 .public Task_GetPokemon

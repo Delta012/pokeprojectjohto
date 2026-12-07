@@ -5116,4 +5116,117 @@
 		<attribute name="window_context_name">used</attribute>
 		<language name="English">{STRVAR_1 3, 0, 0} got ${STRVAR_1 54, 1, 0} for winning!\nSent some to Mom!\r</language>
 	</row>
+	<row id="msg_0197_01276" index="1276">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0} is\nalready frostbitten!</language>
+	</row>
+	<row id="msg_0197_01277" index="1277">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The wild {STRVAR_1 1, 0, 0} is\nalready frostbitten!</language>
+	</row>
+	<row id="msg_0197_01278" index="1278">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The foe’s {STRVAR_1 1, 0, 0} is\nalready frostbitten!</language>
+	</row>
+	<row id="msg_0197_01279" index="1279">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0}’s {STRVAR_1 5, 1, 0}\nprevents frostbite!</language>
+	</row>
+	<row id="msg_0197_01280" index="1280">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The wild {STRVAR_1 1, 0, 0}’s\n{STRVAR_1 5, 1, 0} prevents frostbite!</language>
+	</row>
+	<row id="msg_0197_01281" index="1281">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The foe’s {STRVAR_1 1, 0, 0}’s\n{STRVAR_1 5, 1, 0} prevents frostbite!</language>
+	</row>
+	<row id="msg_0197_01282" index="1282">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0}’s {STRVAR_1 5, 1, 0}\nfrostbit {STRVAR_1 1, 2, 0}!</language>
+	</row>
+	<row id="msg_0197_01283" index="1283">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0}’s {STRVAR_1 5, 1, 0}\nfrostbit the wild {STRVAR_1 1, 2, 0}!</language>
+	</row>
+	<row id="msg_0197_01284" index="1284">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0}’s {STRVAR_1 5, 1, 0}\nfrostbit the foe’s {STRVAR_1 1, 2, 0}!</language>
+	</row>
+	<row id="msg_0197_01285" index="1285">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The wild {STRVAR_1 1, 0, 0}’s\n{STRVAR_1 5, 1, 0} frostbit {STRVAR_1 1, 2, 0}!</language>
+	</row>
+	<row id="msg_0197_01286" index="1286">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The wild {STRVAR_1 1, 0, 0}’s\n{STRVAR_1 5, 1, 0} frostbit the wild\f{STRVAR_1 1, 2, 0}!</language>
+	</row>
+	<row id="msg_0197_01287" index="1287">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The foe’s {STRVAR_1 1, 0, 0}’s\n{STRVAR_1 5, 1, 0} frostbit {STRVAR_1 1, 2, 0}!</language>
+	</row>
+	<row id="msg_0197_01288" index="1288">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The foe’s {STRVAR_1 1, 0, 0}’s\n{STRVAR_1 5, 1, 0} frostbit the foe’s\f{STRVAR_1 1, 2, 0}!</language>
+	</row>
+	<row id="msg_0197_01289" index="1289">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0} got frostbite\nfrom the {STRVAR_1 8, 1, 0}!</language>
+	</row>
+	<row id="msg_0197_01290" index="1290">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The wild {STRVAR_1 1, 0, 0} got frostbite\nfrom the {STRVAR_1 8, 1, 0}!</language>
+	</row>
+	<row id="msg_0197_01291" index="1291">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The foe’s {STRVAR_1 1, 0, 0} got frostbite\nfrom the {STRVAR_1 8, 1, 0}!</language>
+	</row>
+	<row id="msg_0197_01292" index="1292">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0} fell asleep\nfrom the {STRVAR_1 8, 1, 0}!</language>
+	</row>
+	<row id="msg_0197_01293" index="1293">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The wild {STRVAR_1 1, 0, 0} fell asleep\nfrom the {STRVAR_1 8, 1, 0}!</language>
+	</row>
+	<row id="msg_0197_01294" index="1294">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The foe’s {STRVAR_1 1, 0, 0} fell asleep\nfrom the {STRVAR_1 8, 1, 0}!</language>
+	</row>
+	<row id="msg_0197_01295" index="1295">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0} was paralyzed\nby the {STRVAR_1 8, 1, 0}!</language>
+	</row>
+	<row id="msg_0197_01296" index="1296">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The wild {STRVAR_1 1, 0, 0} was paralyzed\nby the {STRVAR_1 8, 1, 0}!</language>
+	</row>
+	<row id="msg_0197_01297" index="1297">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The foe’s {STRVAR_1 1, 0, 0} was paralyzed\nby the {STRVAR_1 8, 1, 0}!</language>
+	</row>
+	<row id="msg_0197_01298" index="1298">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0}’s {STRVAR_1 5, 1, 0}\nbadly poisoned {STRVAR_1 1, 2, 0}!</language>
+	</row>
+	<row id="msg_0197_01299" index="1299">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0}’s {STRVAR_1 5, 1, 0}\nbadly poisoned the wild {STRVAR_1 1, 2, 0}!</language>
+	</row>
+	<row id="msg_0197_01300" index="1300">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0}’s {STRVAR_1 5, 1, 0}\nbadly poisoned the foe’s {STRVAR_1 1, 2, 0}!</language>
+	</row>
+	<row id="msg_0197_01301" index="1301">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">{STRVAR_1 1, 0, 0}’s {STRVAR_1 5, 1, 0}\nprevents status problems!</language>
+	</row>
+	<row id="msg_0197_01302" index="1302">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The wild {STRVAR_1 1, 0, 0}’s\n{STRVAR_1 5, 1, 0} prevents status problems!</language>
+	</row>
+	<row id="msg_0197_01303" index="1303">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">The foe’s {STRVAR_1 1, 0, 0}’s\n{STRVAR_1 5, 1, 0} prevents status problems!</language>
+	</row>
+
 </body>

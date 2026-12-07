@@ -6,35 +6,6 @@
 
 typedef void (*ControllerFunction)(BattleSystem *, BattleContext *ctx);
 
-// Command 22 (move animation); the restore-sprite (56) and substitute-sprite (62) commands
-// send the same layout with only the per-battler sprite fields filled in.
-typedef struct MoveAnimData {
-    u8 command;
-    u8 unk_01;
-    u16 move;
-    int damage;
-    u16 power;
-    u16 moveAnimVariant;
-    u16 friendship;
-    u16 isSubstitute : 1;
-    u16 isTransformed : 1;
-    u16 attackerActive : 1;
-    u16 defenderActive : 1;
-    u16 unk_0E_4 : 12;
-    u32 fieldCondition;
-    u16 attacker;
-    u16 defender;
-    u16 species[BATTLER_MAX];
-    u8 gender[BATTLER_MAX];
-    u8 shiny[BATTLER_MAX];
-    u8 form[BATTLER_MAX];
-    u32 personality[BATTLER_MAX];
-    u32 moveEffectFlags[BATTLER_MAX];
-    int isEffectAnim;
-    int effectAnimId;
-    Terrain terrain;
-} MoveAnimData;
-
 // Packet queues. direction 0: input replies to the battle context (ctx->battleBuffer),
 // 1: commands to a battler's OpponentData, 2: command-complete notices.
 void BattleController_SendData(BattleSystem *battleSystem, enum BattleControllerPacketKind direction, int battlerId, const u8 *data, u8 size);
@@ -88,6 +59,7 @@ void BattleController_EmitToggleVanish(BattleSystem *battleSystem, int battlerId
 void BattleController_EmitHealthbarStatus(BattleSystem *battleSystem, int battlerId, int status);
 void BattleController_EmitPrintTrainerMessage(BattleSystem *battleSystem, int battlerId, int msg);
 void BattleController_EmitSetStatus2Effect(BattleSystem *battleSystem, BattleContext *ctx, int battlerId, int status);
+void BattleController_EmitMessageAnimation(BattleSystem *battleSystem, int battlerId, BattleControllerPacketMessageAnimation *packet);
 void BattleController_EmitCopyStatus2Effect(BattleSystem *battleSystem, BattleContext *ctx, int battlerIdA, int battlerIdB, int status);
 void BattleController_EmitPrintReturnMessage(BattleSystem *battleSystem, BattleContext *ctx, int battlerId, int selectedMonIndex);
 void BattleController_EmitPrintSendOutMessage(BattleSystem *battleSystem, BattleContext *ctx, int battlerId, int selectedMonIndex);

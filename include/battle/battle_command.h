@@ -233,6 +233,11 @@ BOOL BtlCmd_RefreshMonData(BattleSystem *battleSystem, BattleContext *ctx);
 BOOL BtlCmd_222(BattleSystem *battleSystem, BattleContext *ctx);
 BOOL BtlCmd_223(BattleSystem *battleSystem, BattleContext *ctx);
 BOOL BtlCmd_EndScript(BattleSystem *battleSystem, BattleContext *ctx);
+BOOL BtlCmd_PrintAttackMessageAndPlayMoveAnimation(BattleSystem *battleSystem, BattleContext *ctx);
+BOOL BtlCmd_PrintBufferedMessageAndPlayBattleAnimation(BattleSystem *battleSystem, BattleContext *ctx);
+BOOL BtlCmd_PrintBufferedMessageAndPlayBattleAnimationFromVar(BattleSystem *battleSystem, BattleContext *ctx);
+BOOL BtlCmd_PrintMessageAndPlayBattleAnimation(BattleSystem *battleSystem, BattleContext *ctx);
+BOOL BtlCmd_TryInflictStatusCondition(BattleSystem *battleSystem, BattleContext *ctx);
 int BattleScriptReadWord(BattleContext *ctx);
 
 #endif

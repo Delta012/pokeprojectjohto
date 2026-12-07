@@ -80,6 +80,7 @@ enum OpponentCommand {
     OPPONENT_COMMAND_SET_BATTLE_RESULTS,
     OPPONENT_COMMAND_BLANK_MESSAGE,
     OPPONENT_COMMAND_SCREEN_FADE,
+    OPPONENT_COMMAND_PRINT_MESSAGE_AND_ANIMATION,
 };
 
 // Packets sent by the BattleController_Emit* functions. The first byte is the command that
@@ -254,6 +255,55 @@ typedef struct BattleControllerPacketAttackMessage {
     u8 selectedMonIndex;
     u16 move;
 } BattleControllerPacketAttackMessage;
+
+// Command 22 (move animation); the restore-sprite (56) and substitute-sprite (62) commands
+// send the same layout with only the per-battler sprite fields filled in.
+typedef struct MoveAnimData {
+    u8 command;
+    u8 unk_01;
+    u16 move;
+    int damage;
+    u16 power;
+    u16 moveAnimVariant;
+    u16 friendship;
+    u16 isSubstitute : 1;
+    u16 isTransformed : 1;
+    u16 attackerActive : 1;
+    u16 defenderActive : 1;
+    u16 unk_0E_4 : 12;
+    u32 fieldCondition;
+    u16 attacker;
+    u16 defender;
+    u16 species[BATTLER_MAX];
+    u8 gender[BATTLER_MAX];
+    u8 shiny[BATTLER_MAX];
+    u8 form[BATTLER_MAX];
+    u32 personality[BATTLER_MAX];
+    u32 moveEffectFlags[BATTLER_MAX];
+    int isEffectAnim;
+    int effectAnimId;
+    Terrain terrain;
+} MoveAnimData;
+
+// Parts of OPPONENT_COMMAND_PRINT_MESSAGE_AND_ANIMATION (bitmask). Each selected part starts in
+// the same frame and the command completes only when every selected part is done.
+enum BattlePresentationParts {
+    PRESENTATION_MESSAGE = 1 << 0, // print msg; loader chosen by msgIsAttackText
+    PRESENTATION_ANIM    = 1 << 1, // play the move / effect animation in anim
+};
+
+// A message plus the animation that must share its start frame. Payload of
+// OPPONENT_COMMAND_PRINT_MESSAGE_AND_ANIMATION; must fit the per-battler command slot payload
+// (OpponentData.unk8C[8]..unk8C[0x107], < 0x100 bytes).
+typedef struct BattleControllerPacketMessageAnimation {
+    u8 command;
+    u8 unused_01[3];
+    u32 parts;          // BattlePresentationParts mask; always includes PRESENTATION_ANIM
+    u8 msgIsAttackText; // 1 = msg belongs to the attack-text message set
+    u8 unused_0C[3];
+    BattleMessage msg;  // msg.command is unused; completion is for the combined command
+    MoveAnimData anim;  // exactly the MoveAnimData the old PLAY_MOVE_ANIMATION / SET_STATUS2_EFFECT carried
+} BattleControllerPacketMessageAnimation;
 
 typedef struct BattleControllerPacketHealthbarUpdate {
     u8 command;

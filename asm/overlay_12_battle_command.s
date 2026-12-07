@@ -546,6 +546,11 @@ sBattleScriptCommandTable:
 	.word BtlCmd_222
 	.word BtlCmd_223
 	.word BtlCmd_EndScript
+	.word BtlCmd_PrintAttackMessageAndPlayMoveAnimation
+	.word BtlCmd_PrintBufferedMessageAndPlayBattleAnimation
+	.word BtlCmd_PrintBufferedMessageAndPlayBattleAnimationFromVar
+	.word BtlCmd_PrintMessageAndPlayBattleAnimation
+	.word BtlCmd_TryInflictStatusCondition
 
 .public sPickupWeightTable
 

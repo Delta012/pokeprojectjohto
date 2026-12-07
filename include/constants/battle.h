@@ -584,6 +584,31 @@ typedef enum Terrain {
 #define SIDE_EFFECT_TYPE_TOXIC_SPIKES 6
 #define SIDE_EFFECT_TYPE_DISOBEDIENCE 7
 
+// Status infliction kinds (BattleSystem_DecideStatusInfliction argument).
+// YAWN is a pseudo-kind: no status bit, apply step is TryYawn in the presenter.
+#define STATUS_KIND_SLEEP      0
+#define STATUS_KIND_POISON     1
+#define STATUS_KIND_BAD_POISON 2
+#define STATUS_KIND_BURN       3
+#define STATUS_KIND_FROSTBITE  4
+#define STATUS_KIND_PARALYSIS  5
+#define STATUS_KIND_CONFUSION  6
+#define STATUS_KIND_YAWN       7
+
+// Decision results, returned in BSCRIPT_VAR_CALC_TEMP; presenters branch on the FIRST
+// blocker only. BLOCKED = silent, NO_MORE_WORK already set by the core.
+#define STATUS_RESULT_APPLY            0
+#define STATUS_RESULT_BLOCKED          1
+#define STATUS_RESULT_FAIL             2 // attack message + "But it failed!"
+#define STATUS_RESULT_FAIL_MISSED      3 // attack message + "avoided the attack!" (melee range)
+#define STATUS_RESULT_SAFEGUARD        4
+#define STATUS_RESULT_PREVENTED        5 // kind-specific prevented-ability text
+#define STATUS_RESULT_ALREADY          6
+#define STATUS_RESULT_TYPE_IMMUNE      7
+#define STATUS_RESULT_UPROAR_SELF      8 // target itself uproaring
+#define STATUS_RESULT_UPROAR_FIELD     9 // field uproar, target not itself
+#define STATUS_RESULT_PREVENTED_GUARD 10 // Leaf Guard: generic "prevents status problems!"
+
 #define AFTER_MOVE_MESSAGE_ONE_HIT   0
 #define AFTER_MOVE_MESSAGE_MULTI_HIT 1
 

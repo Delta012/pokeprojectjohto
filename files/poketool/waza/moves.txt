@@ -1,0 +1,14 @@
+move:skip:constants/moves.h:MOVE_
+effect:u16:constants/move_effects.h:MOVE_EFFECT_
+category:u8:constants/moves.h:CATEGORY_
+power:u8
+type:u8:constants/pokemon.h:TYPE_
+accuracy:u8
+pp:u8
+effectChance:u8
+range:u16:constants/moves.h:RANGE_
+priority:s8
+flags:u8
+unkC:u8
+contestType:u8
+unkE:u16

@@ -22,7 +22,6 @@ files/data/wifinote.narc
 files/data/wifip2pmatch.narc
 files/fielddata/build_model/bm_field.narc
 files/fielddata/build_model/bm_room.narc
-files/fielddata/sodateya/kowaza_list.narc
 files/msgdata/scenario/scr_msg.narc
 files/pbr/b_plist_gra.narc
 files/pbr/bag_gra.narc
@@ -50,12 +49,10 @@ files/pbr/zukan.narc
 files/poketool/johtozukan.narc
 files/poketool/personal/performance.narc
 files/poketool/personal/pms.narc
-files/poketool/personal/wotbl.narc
 files/poketool/pokegra/height.narc
 files/poketool/pokegra/height_o.narc
 files/poketool/trmsg/trtbl.narc
 files/poketool/trmsg/trtblofs.narc
-files/poketool/waza/waza_tbl.narc
 files/system/touch_subwindow.narc
 files/application/choose_starter/choose_starter_main_res/08_window.NCLR
 files/application/choose_starter/choose_starter_main_res/09_bgl5.NCLR

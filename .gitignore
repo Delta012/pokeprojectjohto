@@ -71,6 +71,10 @@ files/**/*.c
 *.naix
 *.a
 
+# csv intermediates generated from JSON sources by the arc mks
+/files/poketool/personal/learnsets.csv
+/files/poketool/waza/moves.csv
+
 # Utilities
 ntruncompbw
 *.elf
@@ -185,9 +189,6 @@ __pycache__
 !/files/fielddata/build_model/bm_room.narc
 
 # needed to build; see tools/devtools/shipped_inputs.txt
-!/files/fielddata/sodateya/kowaza_list.narc
-
-# needed to build; see tools/devtools/shipped_inputs.txt
 !/files/msgdata/scenario/scr_msg.narc
 
 # needed to build; see tools/devtools/shipped_inputs.txt
@@ -269,9 +270,6 @@ __pycache__
 !/files/poketool/personal/pms.narc
 
 # needed to build; see tools/devtools/shipped_inputs.txt
-!/files/poketool/personal/wotbl.narc
-
-# needed to build; see tools/devtools/shipped_inputs.txt
 !/files/poketool/pokegra/height.narc
 
 # needed to build; see tools/devtools/shipped_inputs.txt
@@ -282,9 +280,6 @@ __pycache__
 
 # needed to build; see tools/devtools/shipped_inputs.txt
 !/files/poketool/trmsg/trtblofs.narc
-
-# needed to build; see tools/devtools/shipped_inputs.txt
-!/files/poketool/waza/waza_tbl.narc
 
 # needed to build; see tools/devtools/shipped_inputs.txt
 !/files/system/touch_subwindow.narc

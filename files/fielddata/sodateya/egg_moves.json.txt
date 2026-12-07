@@ -1,0 +1,20 @@
+{{ doNotModifyHeader }}
+
+#include "global.h"
+#include "constants/species.h"
+#include "constants/moves.h"
+
+const u16 __data[] = {
+## for seg in segments
+	{{ seg.species }} + 20000,
+## for mv in seg.moves
+	{{ mv }},
+## endfor
+## endfor
+	0xFFFF, /* terminator for the final segment */
+## for _ in range(padding)
+	0,
+## endfor
+};
+
+size_t __size = sizeof(__data);

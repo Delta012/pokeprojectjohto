@@ -1058,7 +1058,7 @@ u8 CheckSortSpeed(BattleSystem *battleSystem, BattleContext *ctx, int battlerId1
     if (ability1 == ABILITY_QUICK_FEET && ctx->battleMons[battlerId1].status & 0xFF) {
         speed1 = speed1 * 15 / 10;
     } else if (ctx->battleMons[battlerId1].status & STATUS_PARALYSIS) {
-        speed1 /= 4;
+        speed1 /= 2;
     }
 
     if (ability1 == ABILITY_SLOW_START && ctx->totalTurns - ctx->battleMons[battlerId1].moveEffectData.slowStartTurns < 5) {
@@ -1117,7 +1117,7 @@ u8 CheckSortSpeed(BattleSystem *battleSystem, BattleContext *ctx, int battlerId1
     if (ability2 == ABILITY_QUICK_FEET && ctx->battleMons[battlerId2].status & 0xFF) {
         speed2 = speed2 * 15 / 10;
     } else if (ctx->battleMons[battlerId2].status & STATUS_PARALYSIS) {
-        speed2 /= 4;
+        speed2 /= 2;
     }
 
     if (ability2 == ABILITY_SLOW_START && ctx->totalTurns - ctx->battleMons[battlerId2].moveEffectData.slowStartTurns < 5) {
@@ -1255,6 +1255,215 @@ void BattleSystem_SetExperienceEarnFlags(BattleSystem *battleSystem, BattleConte
             break;
         }
     }
+}
+
+// Per-kind constants for BattleSystem_DecideStatusInfliction; these used to be
+// duplicated across the seven status subscripts.
+typedef struct StatusInflictionInfo {
+    u32 sameMask;        // bit set in BMON_DATA_STATUS means the target already has this condition
+    u8 immuneType1;      // TYPE_NONE = no type immunity
+    u8 immuneType2;
+    u8 preventAbility1;  // ABILITY_NONE = no preventing ability
+    u8 preventAbility2;
+} StatusInflictionInfo;
+
+static const StatusInflictionInfo sStatusInflictionTable[] = {
+    /* STATUS_KIND_SLEEP      */ { STATUS_SLEEP,          TYPE_NONE,   TYPE_NONE,   ABILITY_INSOMNIA,  ABILITY_VITAL_SPIRIT },
+    /* STATUS_KIND_POISON     */ { STATUS_POISON_ALL,     TYPE_POISON, TYPE_STEEL,  ABILITY_IMMUNITY,  ABILITY_NONE         },
+    /* STATUS_KIND_BAD_POISON */ { STATUS_POISON_ALL,     TYPE_POISON, TYPE_STEEL,  ABILITY_IMMUNITY,  ABILITY_NONE         },
+    /* STATUS_KIND_BURN       */ { STATUS_BURN,           TYPE_FIRE,   TYPE_NONE,   ABILITY_WATER_VEIL, ABILITY_NONE        },
+    /* STATUS_KIND_FROSTBITE  */ { STATUS_FREEZE,         TYPE_ICE,    TYPE_NONE,   ABILITY_MAGMA_ARMOR, ABILITY_NONE       },
+    /* STATUS_KIND_PARALYSIS  */ { STATUS_PARALYSIS,      TYPE_ELECTRIC, TYPE_NONE, ABILITY_LIMBER,    ABILITY_NONE         },
+    /* STATUS_KIND_CONFUSION  */ { STATUS2_CONFUSION,     TYPE_NONE,   TYPE_NONE,   ABILITY_OWN_TEMPO, ABILITY_NONE         },
+    /* STATUS_KIND_YAWN       */ { 0,                     TYPE_NONE,   TYPE_NONE,   ABILITY_INSOMNIA,  ABILITY_VITAL_SPIRIT },
+};
+
+// Single decision for every status-infliction attempt (moves, secondary effects, contact
+// abilities, Synchronize, held items, Toxic Spikes, Yawn, disobedience). Returns the FIRST
+// blocker in a fixed order; subscripts are thin presenters that print one message per code.
+// Order: DISOBEDIENCE passthrough -> own move failure -> Substitute -> sunlight vs frostbite
+// -> type immunity -> Safeguard -> uproar -> preventing abilities -> Leaf Guard -> Shield
+// Dust -> already/other condition -> apply. Substitute precedes ability checks (a protected
+// target is not really hit); Safeguard precedes ability/already checks (its message wins).
+int BattleSystem_DecideStatusInfliction(BattleSystem *battleSystem, BattleContext *ctx, int kind, int battlerId) {
+    const StatusInflictionInfo *info = &sStatusInflictionTable[kind];
+    int source = ctx->statChangeType;
+    int fieldSide = BattleSystem_GetFieldSide(battleSystem, battlerId);
+    BOOL noAttackerSource; // held items / Toxic Spikes: no attacker mon in play
+    BOOL breakerUp; // living Mold Breaker on the target's opposing side
+
+    // BLOCKED = print nothing; BtlCmd_TryInflictStatusCondition sets NO_MORE_WORK for it.
+
+    if (source == SIDE_EFFECT_TYPE_DISOBEDIENCE) {
+        return STATUS_RESULT_APPLY; // gate already ran in battle_controller_player.c
+    }
+
+    // Own miss / semi-invulnerable, but only for sources executing inside the current move:
+    // end-of-turn sources carry a stale MOVE_STATUS_MISSED and must ignore it.
+    if ((source == SIDE_EFFECT_TYPE_DIRECT || source == SIDE_EFFECT_TYPE_INDIRECT) && (ctx->moveStatusFlag & (MOVE_STATUS_MISSED | MOVE_STATUS_SEMI_INVULNERABLE))) {
+        u32 range = ctx->trainerAIData.moveData[ctx->moveNoCur].range;
+        if (range == RANGE_ADJACENT_OPPONENTS || range == RANGE_ALL_ADJACENT) {
+            return STATUS_RESULT_FAIL_MISSED;
+        }
+        return STATUS_RESULT_FAIL;
+    }
+
+    // Substitute, using BtlCmd_CheckSubstitute's predicate (a mon that just made its
+    // Substitute this turn counts as protected). Skipped for sources that are never
+    // "incoming attempts": ABILITY rebounds, HELD_ITEM, TOXIC_SPIKES, and MOVE_EFFECT
+    // (Yawn sleep / rampage confusion land behind Substitute, silently).
+    if (source == SIDE_EFFECT_TYPE_DIRECT || source == SIDE_EFFECT_TYPE_INDIRECT) {
+        if (ctx->battleMons[battlerId].status2 & STATUS2_SUBSTITUTE || ctx->selfTurnData[battlerId].statusFlags & (1 << 3)) {
+            if (source == SIDE_EFFECT_TYPE_DIRECT) {
+                u32 range = ctx->trainerAIData.moveData[ctx->moveNoCur].range;
+                if (range == RANGE_ADJACENT_OPPONENTS || range == RANGE_ALL_ADJACENT) {
+                    return STATUS_RESULT_FAIL_MISSED;
+                }
+                return STATUS_RESULT_FAIL;
+            }
+            return STATUS_RESULT_BLOCKED;
+        }
+    }
+
+    // Harsh sunlight blocks frostbite for every source (silent).
+    if (kind == STATUS_KIND_FROSTBITE && (ctx->fieldCondition & FIELD_CONDITION_SUN_ALL) && !CheckAbilityActive(battleSystem, ctx, CHECK_ABILITY_ALL_HP, 0, ABILITY_CLOUD_NINE) && !CheckAbilityActive(battleSystem, ctx, CHECK_ABILITY_ALL_HP, 0, ABILITY_AIR_LOCK)) {
+        return STATUS_RESULT_BLOCKED;
+    }
+
+    if (info->immuneType1 != TYPE_NONE || info->immuneType2 != TYPE_NONE) {
+        int type1 = ctx->battleMons[battlerId].type1;
+        int type2 = ctx->battleMons[battlerId].type2;
+        if (type1 == info->immuneType1 || type2 == info->immuneType1 || type1 == info->immuneType2 || type2 == info->immuneType2) {
+            // Move attacks and Synchronize rebound show "It doesn't affect {0}..."; hazards,
+            // items, and secondary effects stay silent.
+            if (source == SIDE_EFFECT_TYPE_DIRECT || source == SIDE_EFFECT_TYPE_ABILITY) {
+                return STATUS_RESULT_TYPE_IMMUNE;
+            }
+            return STATUS_RESULT_BLOCKED;
+        }
+    }
+
+    if (ctx->fieldSideConditionFlags[fieldSide] & SIDE_CONDITION_SAFEGUARD) {
+        // Safeguard blocks every infliction on that side, self-inflicted included (orbs,
+        // berries, rampage confusion); the 00200 presenter tail carries the message and a
+        // blocked orb retries each turn. Exception: a HELD_ITEM/TOXIC_SPIKES attempt that
+        // could never land anyway (holder already has a non-volatile status) stays silent;
+        // confusion is exempt since it lives in status2 and can land on a statused mon.
+        if ((source == SIDE_EFFECT_TYPE_HELD_ITEM || source == SIDE_EFFECT_TYPE_TOXIC_SPIKES) && kind != STATUS_KIND_CONFUSION && ctx->battleMons[battlerId].status != STATUS_NONE) {
+            return STATUS_RESULT_BLOCKED;
+        }
+        return STATUS_RESULT_SAFEGUARD;
+    }
+
+    if (kind == STATUS_KIND_SLEEP) {
+        // Uproar quirk: a Soundproof target (ignorable) skips the block entirely; the
+        // target's own uproar decides which uproar message prints.
+        if (CheckBattlerAbilityIfNotIgnored(ctx, ctx->battlerIdAttacker, battlerId, ABILITY_SOUNDPROOF) != TRUE && (ctx->fieldCondition & FIELD_CONDITION_UPROAR)) {
+            if (ctx->battleMons[battlerId].status2 & STATUS2_UPROAR) {
+                return STATUS_RESULT_UPROAR_SELF;
+            }
+            return STATUS_RESULT_UPROAR_FIELD;
+        }
+    }
+    // Yawn: a field uproar the target can hear fails the move (Soundproof checked
+    // non-ignorably, per the old Yawn ladder; no uproar message, own uproar state ignored).
+    if (kind == STATUS_KIND_YAWN && GetBattlerAbility(ctx, battlerId) != ABILITY_SOUNDPROOF && (ctx->fieldCondition & FIELD_CONDITION_UPROAR)) {
+        return STATUS_RESULT_FAIL;
+    }
+
+    if (source == SIDE_EFFECT_TYPE_MOVE_EFFECT && kind == STATUS_KIND_CONFUSION) {
+        // Rampage self-confusion bypasses every check except Own Tempo (silent there).
+        if (CheckBattlerAbilityIfNotIgnored(ctx, ctx->battlerIdAttacker, battlerId, ABILITY_OWN_TEMPO) == TRUE) {
+            return STATUS_RESULT_BLOCKED;
+        }
+        return STATUS_RESULT_APPLY;
+    }
+
+    // Preventing abilities: Mold-Breaker-ignorable when an attacker is in play. Held items
+    // and Toxic Spikes have no attacker, so there the breaker is a living Mold Breaker on
+    // the target's opposing side (it pierces the holder's own prevention ability; the
+    // case-13 cure loop re-heals once the breaker leaves the field).
+    noAttackerSource = (source == SIDE_EFFECT_TYPE_TOXIC_SPIKES || source == SIDE_EFFECT_TYPE_HELD_ITEM);
+    breakerUp = (noAttackerSource && CheckAbilityActive(battleSystem, ctx, CHECK_ABILITY_OPPOSING_SIDE_HP, battlerId, ABILITY_MOLD_BREAKER) != 0);
+    if (info->preventAbility1 != ABILITY_NONE) {
+        BOOL has;
+        if (noAttackerSource) {
+            has = (GetBattlerAbility(ctx, battlerId) == info->preventAbility1) && !breakerUp;
+        } else {
+            has = (CheckBattlerAbilityIfNotIgnored(ctx, ctx->battlerIdAttacker, battlerId, info->preventAbility1) == TRUE);
+        }
+        if (has) {
+            return (source == SIDE_EFFECT_TYPE_HELD_ITEM && kind != STATUS_KIND_CONFUSION) ? STATUS_RESULT_BLOCKED : STATUS_RESULT_PREVENTED;
+        }
+    }
+    if (info->preventAbility2 != ABILITY_NONE) {
+        BOOL has;
+        if (noAttackerSource) {
+            has = (GetBattlerAbility(ctx, battlerId) == info->preventAbility2) && !breakerUp;
+        } else {
+            has = (CheckBattlerAbilityIfNotIgnored(ctx, ctx->battlerIdAttacker, battlerId, info->preventAbility2) == TRUE);
+        }
+        if (has) {
+            return (source == SIDE_EFFECT_TYPE_HELD_ITEM && kind != STATUS_KIND_CONFUSION) ? STATUS_RESULT_BLOCKED : STATUS_RESULT_PREVENTED;
+        }
+    }
+
+    // Leaf Guard blocks every condition, only while sunlight is up; when Mold Breaker
+    // ignores it, the condition applies silently (fall-through).
+    if ((ctx->fieldCondition & FIELD_CONDITION_SUN_ALL) && !CheckAbilityActive(battleSystem, ctx, CHECK_ABILITY_ALL_HP, 0, ABILITY_CLOUD_NINE) && !CheckAbilityActive(battleSystem, ctx, CHECK_ABILITY_ALL_HP, 0, ABILITY_AIR_LOCK)) {
+        BOOL has;
+        if (noAttackerSource) {
+            has = (GetBattlerAbility(ctx, battlerId) == ABILITY_LEAF_GUARD) && !breakerUp;
+        } else {
+            has = (CheckBattlerAbilityIfNotIgnored(ctx, ctx->battlerIdAttacker, battlerId, ABILITY_LEAF_GUARD) == TRUE);
+        }
+        if (has) {
+            // Generic "prevents status problems!" text (silent for held items).
+            return (source == SIDE_EFFECT_TYPE_HELD_ITEM) ? STATUS_RESULT_BLOCKED : STATUS_RESULT_PREVENTED_GUARD;
+        }
+    }
+
+    if (source == SIDE_EFFECT_TYPE_INDIRECT && CheckBattlerAbilityIfNotIgnored(ctx, ctx->battlerIdAttacker, battlerId, ABILITY_SHIELD_DUST) == TRUE) {
+        return STATUS_RESULT_BLOCKED;
+    }
+
+    if (kind == STATUS_KIND_CONFUSION) {
+        // Confusion lives in status2; any confusion bit means already-confused.
+        if (ctx->battleMons[battlerId].status2 & STATUS2_CONFUSION) {
+            if (source == SIDE_EFFECT_TYPE_HELD_ITEM || source == SIDE_EFFECT_TYPE_INDIRECT) {
+                return STATUS_RESULT_BLOCKED;
+            }
+            return STATUS_RESULT_ALREADY;
+        }
+        return STATUS_RESULT_APPLY;
+    }
+
+    // Yawn has no status bit; an already-asleep target hears the sleep text, not a fail.
+    if (kind == STATUS_KIND_YAWN && (ctx->battleMons[battlerId].status & STATUS_SLEEP)) {
+        return STATUS_RESULT_ALREADY;
+    }
+    if (info->sameMask && (ctx->battleMons[battlerId].status & info->sameMask)) {
+        if (source == SIDE_EFFECT_TYPE_DIRECT || source == SIDE_EFFECT_TYPE_ABILITY) {
+            return STATUS_RESULT_ALREADY;
+        }
+        return STATUS_RESULT_BLOCKED;
+    }
+    // A different non-volatile status blocks the infliction; move attacks and ability
+    // rebounds still announce "But it failed!", every other source stays silent.
+    if (ctx->battleMons[battlerId].status != STATUS_NONE) {
+        if (source == SIDE_EFFECT_TYPE_DIRECT || source == SIDE_EFFECT_TYPE_ABILITY) {
+            return STATUS_RESULT_FAIL;
+        }
+        return STATUS_RESULT_BLOCKED;
+    }
+
+    if (kind == STATUS_KIND_YAWN) {
+        if (ctx->battleMons[ctx->battlerIdTarget].moveEffectFlags & MOVE_EFFECT_FLAG_YAWN) {
+            return STATUS_RESULT_FAIL; // already drowsy
+        }
+    }
+
+    return STATUS_RESULT_APPLY;
 }
 
 BOOL BattleSystem_TryDirectSideEffect(BattleSystem *battleSystem, BattleContext *ctx, int *out) {
@@ -3531,16 +3740,23 @@ int TryAbilityOnEntry(BattleSystem *battleSystem, BattleContext *ctx) {
             }
             ctx->sendOutState++;
             break;
-        case 13: // Status healed on entry
-            for (i = 0; i < maxBattlers; i++) {
-                battlerId = ctx->turnOrder[i];
-                if (CheckStatusHealAbility(battleSystem, ctx, battlerId, 1) == TRUE) {
-                    script = BATTLE_SUBSCRIPT_ABILITY_FORBIDS_STATUS;
-                    flag = TRUE;
-                    break;
+        case 13: // Status healed on entry. This machine also re-runs at the END OF EVERY
+                 // ACTION (case 15 resets sendOutState), so this case is the
+                 // activate-on-hit cure for already-fielded mons too. Suppressed while any
+                 // living fielded mon has Mold Breaker, re-evaluated every turn.
+            if (CheckAbilityActive(battleSystem, ctx, CHECK_ABILITY_ALL_HP, 0, ABILITY_MOLD_BREAKER) == 0) {
+                for (i = 0; i < maxBattlers; i++) {
+                    battlerId = ctx->turnOrder[i];
+                    if (CheckStatusHealAbility(battleSystem, ctx, battlerId, 1) == TRUE) {
+                        script = BATTLE_SUBSCRIPT_ABILITY_FORBIDS_STATUS;
+                        flag = TRUE;
+                        break;
+                    }
                 }
-            }
-            if (i == maxBattlers) {
+                if (i == maxBattlers) {
+                    ctx->sendOutState++;
+                }
+            } else {
                 ctx->sendOutState++;
             }
             break;
@@ -3603,7 +3819,7 @@ BOOL CheckAbilityEffectOnHit(BattleSystem *battleSystem, BattleContext *ctx, int
 
     switch (GetBattlerAbility(ctx, ctx->battlerIdTarget)) {
     case ABILITY_STATIC:
-        if (ctx->battleMons[ctx->battlerIdAttacker].hp && !ctx->battleMons[ctx->battlerIdAttacker].status && !(ctx->moveStatusFlag & MOVE_STATUS_FAIL) && !(ctx->battleStatus & BATTLE_STATUS_CHARGE_TURN) && !(ctx->battleStatus2 & BATTLE_STATUS2_UTURN) && (ctx->selfTurnData[ctx->battlerIdTarget].physicalDamage || ctx->selfTurnData[ctx->battlerIdTarget].specialDamage) && (ctx->trainerAIData.moveData[ctx->moveNoCur].flags & 1) && (BattleSystem_Random(battleSystem) % 10 < 3)) {
+        if (ctx->battleMons[ctx->battlerIdAttacker].hp && !(ctx->moveStatusFlag & MOVE_STATUS_FAIL) && !(ctx->battleStatus & BATTLE_STATUS_CHARGE_TURN) && !(ctx->battleStatus2 & BATTLE_STATUS2_UTURN) && (ctx->selfTurnData[ctx->battlerIdTarget].physicalDamage || ctx->selfTurnData[ctx->battlerIdTarget].specialDamage) && (ctx->trainerAIData.moveData[ctx->moveNoCur].flags & 1) && (BattleSystem_Random(battleSystem) % 10 < 3)) {
             ctx->statChangeType = 3;
             ctx->battlerIdStatChange = ctx->battlerIdAttacker;
             ctx->battlerIdTemp = ctx->battlerIdTarget;
@@ -3638,7 +3854,7 @@ BOOL CheckAbilityEffectOnHit(BattleSystem *battleSystem, BattleContext *ctx, int
         }
         break;
     case ABILITY_EFFECT_SPORE:
-        if (ctx->battleMons[ctx->battlerIdAttacker].hp && !ctx->battleMons[ctx->battlerIdAttacker].status && !(ctx->moveStatusFlag & MOVE_STATUS_FAIL) && !(ctx->battleStatus & BATTLE_STATUS_CHARGE_TURN) && !(ctx->battleStatus2 & BATTLE_STATUS2_UTURN) && (ctx->selfTurnData[ctx->battlerIdTarget].physicalDamage || ctx->selfTurnData[ctx->battlerIdTarget].specialDamage) && (ctx->trainerAIData.moveData[ctx->moveNoCur].flags & 1) && (BattleSystem_Random(battleSystem) % 10 < 3)) {
+        if (ctx->battleMons[ctx->battlerIdAttacker].hp && !(ctx->moveStatusFlag & MOVE_STATUS_FAIL) && !(ctx->battleStatus & BATTLE_STATUS_CHARGE_TURN) && !(ctx->battleStatus2 & BATTLE_STATUS2_UTURN) && (ctx->selfTurnData[ctx->battlerIdTarget].physicalDamage || ctx->selfTurnData[ctx->battlerIdTarget].specialDamage) && (ctx->trainerAIData.moveData[ctx->moveNoCur].flags & 1) && (BattleSystem_Random(battleSystem) % 10 < 3)) {
             switch (BattleSystem_Random(battleSystem) % 3) {
             case 0:
             default:
@@ -3658,7 +3874,7 @@ BOOL CheckAbilityEffectOnHit(BattleSystem *battleSystem, BattleContext *ctx, int
         }
         break;
     case ABILITY_POISON_POINT:
-        if (ctx->battleMons[ctx->battlerIdAttacker].hp && !ctx->battleMons[ctx->battlerIdAttacker].status && !(ctx->moveStatusFlag & MOVE_STATUS_FAIL) && !(ctx->battleStatus & BATTLE_STATUS_CHARGE_TURN) && !(ctx->battleStatus2 & BATTLE_STATUS2_UTURN) && (ctx->selfTurnData[ctx->battlerIdTarget].physicalDamage || ctx->selfTurnData[ctx->battlerIdTarget].specialDamage) && (ctx->trainerAIData.moveData[ctx->moveNoCur].flags & 1) && (BattleSystem_Random(battleSystem) % 10 < 3)) {
+        if (ctx->battleMons[ctx->battlerIdAttacker].hp && !(ctx->moveStatusFlag & MOVE_STATUS_FAIL) && !(ctx->battleStatus & BATTLE_STATUS_CHARGE_TURN) && !(ctx->battleStatus2 & BATTLE_STATUS2_UTURN) && (ctx->selfTurnData[ctx->battlerIdTarget].physicalDamage || ctx->selfTurnData[ctx->battlerIdTarget].specialDamage) && (ctx->trainerAIData.moveData[ctx->moveNoCur].flags & 1) && (BattleSystem_Random(battleSystem) % 10 < 3)) {
             ctx->statChangeType = 3;
             ctx->battlerIdStatChange = ctx->battlerIdAttacker;
             ctx->battlerIdTemp = ctx->battlerIdTarget;
@@ -3667,7 +3883,7 @@ BOOL CheckAbilityEffectOnHit(BattleSystem *battleSystem, BattleContext *ctx, int
         }
         break;
     case ABILITY_FLAME_BODY:
-        if (ctx->battleMons[ctx->battlerIdAttacker].hp && !ctx->battleMons[ctx->battlerIdAttacker].status && !(ctx->moveStatusFlag & MOVE_STATUS_FAIL) && !(ctx->battleStatus & BATTLE_STATUS_CHARGE_TURN) && !(ctx->battleStatus2 & BATTLE_STATUS2_UTURN) && (ctx->selfTurnData[ctx->battlerIdTarget].physicalDamage || ctx->selfTurnData[ctx->battlerIdTarget].specialDamage) && (ctx->trainerAIData.moveData[ctx->moveNoCur].flags & 1) && ((BattleSystem_Random(battleSystem) % 10) < 3)) {
+        if (ctx->battleMons[ctx->battlerIdAttacker].hp && !(ctx->moveStatusFlag & MOVE_STATUS_FAIL) && !(ctx->battleStatus & BATTLE_STATUS_CHARGE_TURN) && !(ctx->battleStatus2 & BATTLE_STATUS2_UTURN) && (ctx->selfTurnData[ctx->battlerIdTarget].physicalDamage || ctx->selfTurnData[ctx->battlerIdTarget].specialDamage) && (ctx->trainerAIData.moveData[ctx->moveNoCur].flags & 1) && ((BattleSystem_Random(battleSystem) % 10) < 3)) {
             ctx->statChangeType = 3;
             ctx->battlerIdStatChange = ctx->battlerIdAttacker;
             ctx->battlerIdTemp = ctx->battlerIdTarget;
@@ -3739,6 +3955,28 @@ BOOL CheckStatusHealAbility(BattleSystem *battleSystem, BattleContext *ctx, int 
             ret = TRUE;
         }
         break;
+    case ABILITY_LEAF_GUARD:
+        // Cures any status while sunlight-activated; also heals a Mold-Breaker-inflicted
+        // status once the breaker leaves the field.
+        if ((ctx->fieldCondition & FIELD_CONDITION_SUN_ALL) && CheckAbilityActive(battleSystem, ctx, CHECK_ABILITY_ALL_HP, 0, ABILITY_CLOUD_NINE) == 0 && CheckAbilityActive(battleSystem, ctx, CHECK_ABILITY_ALL_HP, 0, ABILITY_AIR_LOCK) == 0) {
+            if (ctx->battleMons[battlerId].status & STATUS_SLEEP) {
+                ctx->msgTemp = 0;
+            } else if (ctx->battleMons[battlerId].status & STATUS_POISON_ALL) {
+                ctx->msgTemp = 1;
+            } else if (ctx->battleMons[battlerId].status & STATUS_BURN) {
+                ctx->msgTemp = 2;
+            } else if (ctx->battleMons[battlerId].status & STATUS_PARALYSIS) {
+                ctx->msgTemp = 3;
+            } else if (ctx->battleMons[battlerId].status & STATUS_FREEZE) {
+                ctx->msgTemp = 4;
+            } else if (ctx->battleMons[battlerId].status2 & STATUS2_CONFUSION) {
+                ctx->msgTemp = 5;
+            } else {
+                break;
+            }
+            ret = TRUE;
+        }
+        break;
     case ABILITY_OBLIVIOUS:
         if (ctx->battleMons[battlerId].status2 & STATUS2_ATTRACT) {
             ctx->msgTemp = 6;
@@ -3795,6 +4033,12 @@ BOOL CheckStatusHealSwitch(BattleContext *ctx, int ability, int status) {
             ret = TRUE;
         }
         break;
+    case ABILITY_LEAF_GUARD:
+        // Sun-activated only; confusion (status2) is invisible here, the in-battle cure covers it.
+        if ((ctx->fieldCondition & FIELD_CONDITION_SUN_ALL) && (status & STATUS_ALL)) {
+            ret = TRUE;
+        }
+        break;
     }
 
     return ret;
@@ -3815,12 +4059,18 @@ BOOL TrySyncronizeStatus(BattleSystem *battleSystem, BattleContext *ctx, Control
     }
 
     if (ret == TRUE) {
-        if (ctx->battleMons[ctx->battlerIdTemp].status & STATUS_POISON_ALL) {
+        if (ctx->battleMons[ctx->battlerIdTemp].status & STATUS_BAD_POISON) {
+            script = BATTLE_SUBSCRIPT_BADLY_POISON;
+        } else if (ctx->battleMons[ctx->battlerIdTemp].status & STATUS_POISON) {
             script = BATTLE_SUBSCRIPT_POISON;
         } else if (ctx->battleMons[ctx->battlerIdTemp].status & STATUS_BURN) {
             script = BATTLE_SUBSCRIPT_BURN;
         } else if (ctx->battleMons[ctx->battlerIdTemp].status & STATUS_PARALYSIS) {
             script = BATTLE_SUBSCRIPT_PARALYZE;
+        } else if (ctx->battleMons[ctx->battlerIdTemp].status & STATUS_FREEZE) {
+            script = BATTLE_SUBSCRIPT_FREEZE;
+        } else if (ctx->battleMons[ctx->battlerIdTemp].status & STATUS_SLEEP) {
+            script = BATTLE_SUBSCRIPT_FALL_ASLEEP;
         }
         if (script) {
             ctx->statChangeType = 3;
@@ -4495,6 +4745,24 @@ BOOL TryHeldItemNegativeEffect(BattleSystem *battleSystem, BattleContext *ctx, i
             ctx->battlerIdStatChange = battlerId;
             ctx->statChangeType = 5;
             script = BATTLE_SUBSCRIPT_BURN;
+            ret = TRUE;
+            break;
+        case HOLD_EFFECT_PAR_USER: // paralysis orb
+            ctx->battlerIdStatChange = battlerId;
+            ctx->statChangeType = 5;
+            script = BATTLE_SUBSCRIPT_PARALYZE;
+            ret = TRUE;
+            break;
+        case HOLD_EFFECT_SLP_USER: // sleep orb
+            ctx->battlerIdStatChange = battlerId;
+            ctx->statChangeType = 5;
+            script = BATTLE_SUBSCRIPT_FALL_ASLEEP;
+            ret = TRUE;
+            break;
+        case HOLD_EFFECT_FRZ_USER: // frostbite orb
+            ctx->battlerIdStatChange = battlerId;
+            ctx->statChangeType = 5;
+            script = BATTLE_SUBSCRIPT_FREEZE;
             ret = TRUE;
             break;
         case HOLD_EFFECT_DMG_USER_CONTACT_XFR: // sticky barb
@@ -5858,7 +6126,8 @@ int CalcMoveDamage(BattleSystem *battleSystem, BattleContext *ctx, u32 moveNo, u
         dmg /= dmg2;
         dmg /= 50;
 
-        if ((calcAttacker.status & STATUS_BURN) && calcAttacker.ability != ABILITY_GUTS) {
+        if ((calcAttacker.status & STATUS_BURN) && calcAttacker.ability != ABILITY_GUTS
+            && moveNo != MOVE_FACADE && battlerIdAttacker != battlerIdTarget) {
             dmg /= 2;
         }
 

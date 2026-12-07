@@ -914,6 +914,80 @@ BOOL BtlCmd_PlayMoveAnimation(BattleSystem *battleSystem, BattleContext *ctx) {
     return FALSE;
 }
 
+// PrintAttackMessage + PlayMoveAnimation as one command: the "used X!" text and the move
+// animation start on the same frame. When the animation gate drops the animation this is
+// exactly the old PrintAttackMessage.
+BOOL BtlCmd_PrintAttackMessageAndPlayMoveAnimation(BattleSystem *battleSystem, BattleContext *ctx) {
+    u16 move;
+    MoveAnimData anim;
+    BattleControllerPacketMessageAnimation packet;
+    BOOL printsMsg;
+    BOOL animates;
+
+    BattleScriptIncrementPointer(ctx, 1);
+    u32 battler = BattleScriptReadWord(ctx);
+
+    if (battler == BATTLER_NONE) {
+        move = ctx->moveTemp;
+    } else {
+        move = ctx->moveNoCur;
+    }
+
+    printsMsg = !(ctx->battleStatus & BATTLE_STATUS_NO_ATTACK_MESSAGE);
+    animates = ((!(ctx->battleStatus & BATTLE_STATUS_MOVE_ANIMATIONS_OFF) && BattleSystem_AreBattleAnimationsOn(battleSystem) == TRUE) || move == MOVE_TRANSFORM);
+
+    ctx->battleStatus |= BATTLE_STATUS_NO_ATTACK_MESSAGE;
+    ctx->battleStatus2 |= BATTLE_STATUS2_DISPLAY_ATTACK_MESSAGE;
+
+    if (!animates) {
+        if (printsMsg) {
+            BattleController_EmitPrintAttackMessage(battleSystem, ctx);
+        }
+        return FALSE;
+    }
+
+    ctx->battleStatus |= BATTLE_STATUS_MOVE_ANIMATIONS_OFF;
+    BattleController_InitMoveAnimData(battleSystem, ctx, &anim, 0, 0, ctx->battlerIdAttacker, ctx->battlerIdTarget, move);
+    packet.parts = PRESENTATION_ANIM;
+    packet.msgIsAttackText = 0;
+    packet.anim = anim;
+    if (printsMsg) {
+        // Same message the vanilla opponent controller builds for attack text.
+        packet.parts |= PRESENTATION_MESSAGE;
+        packet.msgIsAttackText = 1;
+        packet.msg.id = ctx->moveNoCur * 3;
+        packet.msg.tag = TAG_NICKNAME;
+        packet.msg.param[0] = ctx->battlerIdAttacker | (ctx->selectedMonIndex[ctx->battlerIdAttacker] << 8);
+    }
+    BattleController_EmitMessageAnimation(battleSystem, ctx->battlerIdAttacker, &packet);
+    return FALSE;
+}
+
+// One status-infliction decision for the presenters. Script words: STATUS_KIND_*, target
+// battler category, apply label. The core's first blocker lands in BSCRIPT_VAR_CALC_TEMP for
+// the presenter's CompareVarToValue chain; APPLY jumps to the apply tail. BLOCKED is silent,
+// so NO_MORE_WORK is set here; every other code's message tail sets it itself.
+BOOL BtlCmd_TryInflictStatusCondition(BattleSystem *battleSystem, BattleContext *ctx) {
+    BattleScriptIncrementPointer(ctx, 1);
+
+    int kind = BattleScriptReadWord(ctx);
+    int side = BattleScriptReadWord(ctx);
+    int adrs = BattleScriptReadWord(ctx);
+
+    int battlerId = BattleSystem_GetBattlerIDBySide(battleSystem, ctx, side);
+    int result = BattleSystem_DecideStatusInfliction(battleSystem, ctx, kind, battlerId);
+
+    ctx->calcTemp = result;
+    if (result == STATUS_RESULT_BLOCKED) {
+        ctx->moveStatusFlag |= MOVE_STATUS_NO_MORE_WORK;
+    }
+    if (result == STATUS_RESULT_APPLY) {
+        BattleScriptIncrementPointer(ctx, adrs);
+    }
+
+    return FALSE;
+}
+
 BOOL BtlCmd_PlayMoveAnimationOnMons(BattleSystem *battleSystem, BattleContext *ctx) {
     u16 move;
 
@@ -2369,6 +2443,67 @@ BOOL BtlCmd_PlayBattleAnimation(BattleSystem *battleSystem, BattleContext *ctx) 
     return FALSE;
 }
 
+// PrintBufferedMessage + PlayBattleAnimation as one command: the buffered message and the
+// effect animation start on the same frame; if the animation gate drops, the message alone.
+BOOL BtlCmd_PrintBufferedMessageAndPlayBattleAnimation(BattleSystem *battleSystem, BattleContext *ctx) {
+    BattleControllerPacketMessageAnimation packet;
+    MoveAnimData anim;
+
+    BattleScriptIncrementPointer(ctx, 1);
+    int side = BattleScriptReadWord(ctx);
+    int status = BattleScriptReadWord(ctx);
+
+    if (BattleSystem_AreBattleAnimationsOn(battleSystem) == TRUE || status == 15 || status == 16 || status == 25 || status == 26) {
+        int battlerId = BattleSystem_GetBattlerIDBySide(battleSystem, ctx, side);
+        if (CheckStatusEffectsSubstitute(ctx, battlerId, status) == TRUE) {
+            BattleController_InitMoveAnimData(battleSystem, ctx, &anim, 1, status, battlerId, battlerId, MOVE_NONE);
+            packet.parts = PRESENTATION_MESSAGE | PRESENTATION_ANIM;
+            packet.msgIsAttackText = 0;
+            packet.msg = ctx->buffMsg;
+            packet.anim = anim;
+            BattleController_EmitMessageAnimation(battleSystem, battlerId, &packet);
+            return FALSE;
+        }
+    }
+
+    BattleController_EmitPrintMessage(battleSystem, ctx, &ctx->buffMsg);
+    return FALSE;
+}
+
+// PrintMessage + PlayBattleAnimation as one command: same frame for text and effect
+// animation; if the gate drops, the message alone. Script words: the full PrintMessage tail
+// (msg_id, tag, tag args), then animation words (side, status). Parsed with the same
+// InitBattleMsgData/InitBattleMsg as PrintMessage, so the printed text is identical.
+BOOL BtlCmd_PrintMessageAndPlayBattleAnimation(BattleSystem *battleSystem, BattleContext *ctx) {
+    BattleMessageData msgdata;
+    BattleMessage msg;
+    BattleControllerPacketMessageAnimation packet;
+    MoveAnimData anim;
+
+    BattleScriptIncrementPointer(ctx, 1);
+    InitBattleMsgData(ctx, &msgdata);
+    InitBattleMsg(battleSystem, ctx, &msgdata, &msg);
+
+    int side = BattleScriptReadWord(ctx);
+    int status = BattleScriptReadWord(ctx);
+
+    if (BattleSystem_AreBattleAnimationsOn(battleSystem) == TRUE || status == 15 || status == 16 || status == 25 || status == 26) {
+        int battlerId = BattleSystem_GetBattlerIDBySide(battleSystem, ctx, side);
+        if (CheckStatusEffectsSubstitute(ctx, battlerId, status) == TRUE) {
+            BattleController_InitMoveAnimData(battleSystem, ctx, &anim, 1, status, battlerId, battlerId, MOVE_NONE);
+            packet.parts = PRESENTATION_MESSAGE | PRESENTATION_ANIM;
+            packet.msgIsAttackText = 0;
+            packet.msg = msg;
+            packet.anim = anim;
+            BattleController_EmitMessageAnimation(battleSystem, battlerId, &packet);
+            return FALSE;
+        }
+    }
+
+    BattleController_EmitPrintMessage(battleSystem, ctx, &msg);
+    return FALSE;
+}
+
 BOOL BtlCmd_PlayBattleAnimationOnMons(BattleSystem *battleSystem, BattleContext *ctx) {
     BattleScriptIncrementPointer(ctx, 1);
 
@@ -2402,6 +2537,36 @@ BOOL BtlCmd_PlayBattleAnimationFromVar(BattleSystem *battleSystem, BattleContext
         }
     }
 
+    return FALSE;
+}
+
+// PrintBufferedMessage + PlayBattleAnimationFromVar as one command (the UPDATE_STAT_STAGE
+// pair): the animation id arrives in BSCRIPT_VAR_TEMP_DATA, written by BtlCmd_ChangeStatStage
+// (12 boost / 13 drop).
+BOOL BtlCmd_PrintBufferedMessageAndPlayBattleAnimationFromVar(BattleSystem *battleSystem, BattleContext *ctx) {
+    BattleControllerPacketMessageAnimation packet;
+    MoveAnimData anim;
+
+    BattleScriptIncrementPointer(ctx, 1);
+    int side = BattleScriptReadWord(ctx);
+    int var = BattleScriptReadWord(ctx);
+
+    int battlerId = BattleSystem_GetBattlerIDBySide(battleSystem, ctx, side);
+    int *data = BattleScriptGetVarPointer(battleSystem, ctx, var);
+
+    if (BattleSystem_AreBattleAnimationsOn(battleSystem) == TRUE || var == 15 || var == 16 || *data == 25 || *data == 26) {
+        if (CheckStatusEffectsSubstitute(ctx, battlerId, *data) == TRUE) {
+            BattleController_InitMoveAnimData(battleSystem, ctx, &anim, 1, *data, battlerId, battlerId, MOVE_NONE);
+            packet.parts = PRESENTATION_MESSAGE | PRESENTATION_ANIM;
+            packet.msgIsAttackText = 0;
+            packet.msg = ctx->buffMsg;
+            packet.anim = anim;
+            BattleController_EmitMessageAnimation(battleSystem, battlerId, &packet);
+            return FALSE;
+        }
+    }
+
+    BattleController_EmitPrintMessage(battleSystem, ctx, &ctx->buffMsg);
     return FALSE;
 }
 

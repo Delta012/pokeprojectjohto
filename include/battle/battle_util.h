@@ -22,6 +22,7 @@ u8 CheckSortSpeed(BattleSystem *battleSystem, BattleContext *ctx, int battlerId1
 void BattleSystem_ClearExperienceEarnFlags(BattleContext *ctx, int battlerId);
 void BattleSystem_SetExperienceEarnFlags(BattleSystem *battleSystem, BattleContext *ctx, int battlerId);
 BOOL BattleSystem_TryDirectSideEffect(BattleSystem *battleSystem, BattleContext *ctx, int *out);
+int BattleSystem_DecideStatusInfliction(BattleSystem *battleSystem, BattleContext *ctx, int kind, int battlerId);
 BOOL BattleSystem_TryIndirectSideEffect(BattleSystem *battleSystem, BattleContext *ctx, int *out);
 int BattleSystem_GetMoveTarget(BattleSystem *battleSystem, BattleContext *ctx, int battlerId, u16 move, int a4, int range);
 void BattleSystem_TryRedirectMoveTarget(BattleSystem *battleSystem, BattleContext *ctx, int battlerId, u16 moveNo);

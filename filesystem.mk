@@ -500,6 +500,8 @@ include files/itemtool/itemdata/item_data.mk
 include files/poketool/icongra/poke_icon/poke_icon.mk
 include files/poketool/personal/evo.mk
 include files/poketool/personal/growtbl.mk
+include files/poketool/personal/learnsets.mk
+include files/poketool/waza/moves.mk
 include files/poketool/pokegra/otherpoke.mk
 include files/poketool/pokegra/pokegra.mk
 include files/graphic/zukan_gra.mk
@@ -508,7 +510,8 @@ include files/poketool/pokefoot/pokefoot.mk
 include files/fielddata/mapmatrix/map_matrix.mk
 include files/resource/eng/pms_aikotoba/pms_aikotoba.mk
 include files/data/mmodel/mmodel.mk
-include files/fielddata/wazaoshie/waza_oshie.mk
+include files/fielddata/wazaoshie/tutor_moves.mk
+include files/fielddata/sodateya/egg_moves.mk
 include files/data/mushi/mushi.mk
 include files/fielddata/tsurepoke/tp_param.mk
 include files/application/choose_starter/choose_starter.mk
@@ -526,7 +529,7 @@ include files/demo/title/titledemo.mk
 include files/demo/opening/gs_opening.mk
 include files/demo/legend.mk
 include files/arc/headbutt.mk
-include files/poketool/personal/personal.mk
+include files/poketool/personal/species.mk
 include files/fielddata/graphic/preview_graphic/preview_graphic.mk
 include files/application/zukanlist/zkn_data/zukan_enc.mk
 include files/application/zukanlist/zkn_data/zukan_data.mk

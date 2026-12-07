@@ -814,6 +814,12 @@ void BattleController_EmitSetStatus2Effect(BattleSystem *battleSystem, BattleCon
     BattleController_EmitPacket(battleSystem, BATTLE_PACKET_COMMAND, battlerId, &packet, sizeof(packet));
 }
 
+void BattleController_EmitMessageAnimation(BattleSystem *battleSystem, int battlerId, BattleControllerPacketMessageAnimation *packet) {
+    packet->command = OPPONENT_COMMAND_PRINT_MESSAGE_AND_ANIMATION;
+    GF_ASSERT(sizeof(*packet) < 0x100); // fits the per-battler command slot (OpponentData.unk8C)
+    BattleController_EmitPacket(battleSystem, BATTLE_PACKET_COMMAND, battlerId, packet, sizeof(*packet));
+}
+
 void BattleController_EmitCopyStatus2Effect(BattleSystem *battleSystem, BattleContext *ctx, int battlerIdA, int battlerIdB, int status) {
     MoveAnimData packet;
     BattleController_InitMoveAnimData(battleSystem, ctx, &packet, 1, status, battlerIdA, battlerIdB, MOVE_NONE);

@@ -672,6 +672,10 @@ typedef struct OpponentMoveAnimationWork {
     u8 state;
     u8 disableHpBar;
     u8 updateG3;
+    BattleMessage msg;  // text started with the animation at MOVE_ANIM_STATE_START
+    u8 printsMsg;       // 1 = msg is live; completion waits for it
+    u8 msgIsAttackText; // 1 = attack-text message set, else the normal message set
+    u8 printerId;       // live from MOVE_ANIM_STATE_START on
 } OpponentMoveAnimationWork;
 
 typedef struct OpponentMonFlickerWork {
@@ -846,6 +850,7 @@ static void BattleControllerOpponent_SetBattleResults(BattleSystem *battleSystem
 static void BattleControllerOpponent_BlankMessage(BattleSystem *battleSystem, OpponentData *opponentData);
 static void OpponentData_ClearCommand(OpponentData *opponentData);
 static void BattleControllerOpponent_ScreenFade(BattleSystem *battleSystem, OpponentData *opponentData);
+static void BattleControllerOpponent_PrintMessageAndAnimation(BattleSystem *battleSystem, OpponentData *opponentData);
 static void OpponentData_PlayEncounterAnimation(BattleSystem *battleSystem, OpponentData *opponentData);
 static void OpponentData_PokemonEncounter(BattleSystem *battleSystem, OpponentData *opponentData, BattleControllerPacketPokemonEncounter *packet);
 static void OpponentData_PokemonSlideIn(BattleSystem *battleSystem, OpponentData *opponentData, BattleControllerPacketPokemonSendOut *packet);
@@ -867,6 +872,7 @@ static void OpponentData_DrawYesNoBox(BattleSystem *battleSystem, OpponentData *
 static void OpponentData_PrintAttackMessage(BattleSystem *battleSystem, OpponentData *opponentData, BattleControllerPacketAttackMessage *packet);
 static void OpponentData_PrintMessage(BattleSystem *battleSystem, OpponentData *opponentData, BattleMessage *msg);
 static void OpponentData_PlayMoveAnimation(BattleSystem *battleSystem, OpponentData *opponentData, MoveAnimData *animData);
+static void OpponentData_PrintMessageAndAnimation(BattleSystem *battleSystem, OpponentData *opponentData, BattleControllerPacketMessageAnimation *packet);
 static void OpponentData_MonFlicker(BattleSystem *battleSystem, OpponentData *opponentData);
 static void OpponentData_HealthbarUpdate(BattleSystem *battleSystem, OpponentData *opponentData, BattleControllerPacketHealthbarUpdate *packet);
 static void OpponentData_ExpBarUpdate(BattleSystem *battleSystem, OpponentData *opponentData, BattleControllerPacketExpBarUpdate *packet);
@@ -1049,6 +1055,7 @@ static const OpponentCommandHandler sOpponentCommandHandlers[] = {
     BattleControllerOpponent_SetBattleResults,
     BattleControllerOpponent_BlankMessage,
     BattleControllerOpponent_ScreenFade,
+    BattleControllerOpponent_PrintMessageAndAnimation, // keep last: row index == OpponentCommand id
 };
 
 int TrainerAI_PostKOSwitchIn(BattleSystem *battleSystem, int battler) {
@@ -1495,6 +1502,11 @@ static void BattleControllerOpponent_PrintMessage(BattleSystem *battleSystem, Op
 
 static void BattleControllerOpponent_PlayMoveAnimation(BattleSystem *battleSystem, OpponentData *opponentData) {
     OpponentData_PlayMoveAnimation(battleSystem, opponentData, OPPONENT_COMMAND(opponentData));
+    OpponentData_ClearCommand(opponentData);
+}
+
+static void BattleControllerOpponent_PrintMessageAndAnimation(BattleSystem *battleSystem, OpponentData *opponentData) {
+    OpponentData_PrintMessageAndAnimation(battleSystem, opponentData, OPPONENT_COMMAND(opponentData));
     OpponentData_ClearCommand(opponentData);
 }
 
@@ -2476,6 +2488,30 @@ static void OpponentData_PlayMoveAnimation(BattleSystem *battleSystem, OpponentD
         opponentData->substituteShown = 0;
     }
     MoveAnim_GetDisplayFlags(&work->disableHpBar, &work->updateG3, animData->isEffectAnim, animData->effectAnimId, animData->move);
+    work->printsMsg = 0;
+    SysTask_CreateOnMainQueue(Task_PlayMoveAnimation, work, 0);
+}
+
+static void OpponentData_PrintMessageAndAnimation(BattleSystem *battleSystem, OpponentData *opponentData, BattleControllerPacketMessageAnimation *packet) {
+    OpponentMoveAnimationWork *work = Heap_Alloc(HEAP_ID_BATTLE, sizeof(OpponentMoveAnimationWork));
+    work->state = MOVE_ANIM_STATE_SUBSTITUTE_HIDE;
+    work->battleSystem = battleSystem;
+    work->opponentData = opponentData;
+    work->command = OPPONENT_COMMAND_ID(opponentData);
+    work->battlerId = opponentData->battlerId;
+    work->animSystem = BattleSystem_GetBattleAnimSystem(battleSystem);
+    work->animData = packet->anim;
+    work->pokepic = opponentData->pokepic;
+    if (packet->anim.isEffectAnim == 1 && packet->anim.effectAnimId == BATTLE_ANIMATION_SUBSTITUTE_IN) {
+        opponentData->substituteShown = 1;
+    }
+    if (packet->anim.isEffectAnim == 1 && packet->anim.effectAnimId == BATTLE_ANIMATION_SUBSTITUTE_OUT) {
+        opponentData->substituteShown = 0;
+    }
+    MoveAnim_GetDisplayFlags(&work->disableHpBar, &work->updateG3, packet->anim.isEffectAnim, packet->anim.effectAnimId, packet->anim.move);
+    work->msg = packet->msg;
+    work->printsMsg = (packet->parts & PRESENTATION_MESSAGE) ? 1 : 0;
+    work->msgIsAttackText = packet->msgIsAttackText;
     SysTask_CreateOnMainQueue(Task_PlayMoveAnimation, work, 0);
 }
 
@@ -5659,6 +5695,11 @@ static void Task_PlayMoveAnimation(SysTask *task, void *data) {
         if (work->updateG3) {
             PokepicManager_SetG3UpdateFlagsMask(BattleSystem_GetPokepicManager(work->battleSystem), 1);
         }
+        if (work->printsMsg) {
+            // print the message in the same run that starts the animation
+            MsgData *msgData = work->msgIsAttackText ? BattleSystem_GetAttackMessageLoader(work->battleSystem) : BattleSystem_GetMessageLoader(work->battleSystem);
+            work->printerId = BattleSystem_PrintBattleMessage(work->battleSystem, msgData, &work->msg, BattleSystem_GetTextFrameDelay(work->battleSystem));
+        }
         OpponentData_StartMoveAnimation(work->battleSystem, work->opponentData, work->animSystem, &work->animData);
         work->state++;
         return;
@@ -5689,6 +5730,9 @@ static void Task_PlayMoveAnimation(SysTask *task, void *data) {
         work->state++;
         return;
     case MOVE_ANIM_STATE_END:
+        if (work->printsMsg && TextPrinterCheckActive(work->printerId)) {
+            return; // the combined command completes when animation AND text are done
+        }
         BattleController_EmitCommandComplete(work->battleSystem, work->battlerId, work->command);
         Heap_Free(work);
         SysTask_Destroy(task);

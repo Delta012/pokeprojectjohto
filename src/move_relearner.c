@@ -24,8 +24,8 @@ u16 *MoveRelearner_GetEligibleLevelUpMoves(Pokemon *mon, enum HeapID heapID) {
         moves[i] = GetMonData(mon, MON_DATA_MOVE1 + i, NULL);
     }
 
-    u16 *tableFromFile = Heap_Alloc(heapID, LEVEL_UP_LEARNSET_MAX * 2);
-    u16 *returnTable = Heap_Alloc(heapID, LEVEL_UP_LEARNSET_MAX * 2);
+    u16 *tableFromFile = Heap_Alloc(heapID, MAX_LEARNED_MOVES * sizeof(u16));
+    u16 *returnTable = Heap_Alloc(heapID, MAX_LEARNED_MOVES * sizeof(u16));
 
     LoadLevelUpLearnset_HandleAlternateForm(species, form, tableFromFile);
 

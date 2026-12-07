@@ -1245,4 +1245,87 @@
     .long 224
     .endm
 
+    .macro PrintAttackMessageAndPlayMoveAnimation move_src
+    .long 225
+    .long \move_src
+    .endm
+
+    .macro PrintBufferedMessageAndPlayBattleAnimation battler, animation
+    .long 226
+    .long \battler
+    .long \animation
+    .endm
+
+    .macro PrintBufferedMessageAndPlayBattleAnimationFromVar battler, var
+    .long 227
+    .long \battler
+    .long \var
+    .endm
+
+    // Call order: msg_id, tag, then the tag's message args exactly as PrintMessage takes them,
+    // then the battler category, then the animation id — the same pair order PlayBattleAnimation
+    // takes. This assembler binds macro args positionally, so the fixed tail sits in whatever
+    // slots follow the tag's arg count: the arg count comes from the tag conditionals below and
+    // the emitted words are side (battler) then animation, matching the command's parse order.
+    .macro PrintMessageAndPlayBattleAnimation msg_id, tag, arg_0, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6, arg_7
+    .long 228
+    .long \msg_id
+    .long \tag
+    .if \tag > TAG_TRCLASS_TRNAME_TRCLASS_TRNAME
+        .long \arg_0
+        .long \arg_1
+        .long \arg_2
+        .long \arg_3
+        .long \arg_4
+        .long \arg_5
+        .long \arg_6 /* battler */
+        .long \arg_7 /* animation */
+    .else
+        .if \tag > TAG_TRCLASS_TRNAME_ITEM
+            .long \arg_0
+            .long \arg_1
+            .long \arg_2
+            .long \arg_3
+            .long \arg_4 /* battler */
+            .long \arg_5 /* animation */
+        .else
+            .if \tag > TAG_TRCLASS_TRNAME
+                .long \arg_0
+                .long \arg_1
+                .long \arg_2
+                .long \arg_3 /* battler */
+                .long \arg_4 /* animation */
+            .else
+                .if \tag > TAG_TRNAME
+                    .long \arg_0
+                    .long \arg_1
+                    .long \arg_2 /* battler */
+                    .long \arg_3 /* animation */
+                .else
+                    .if \tag > TAG_NONE
+                        .long \arg_0
+                        .long \arg_1 /* battler */
+                        .long \arg_2 /* animation */
+                    .else
+                        .long \arg_0 /* battler */
+                        .long \arg_1 /* animation */
+                    .endif
+                .endif
+            .endif
+        .endif
+    .endif
+    .endm
+
+    // Status-infliction decision (opcode 229). Emits kind (STATUS_KIND_*), the target
+    // category (BATTLER_CATEGORY_SIDE_EFFECT_MON), and a forward-relative jump to the apply
+    // label (same (\jump-.) / 4 - 1 encoding the other jumping macros use — this assembler
+    // resolves raw label words to zero). On non-APPLY results the code sits in
+    // BSCRIPT_VAR_CALC_TEMP for the presenter's CompareVarToValue chain.
+    .macro TryInflictStatusCondition kind, category, apply_label
+    .long 229
+    .long \kind
+    .long \category
+    .long (\apply_label-.) / 4 - 1
+    .endm
+
     .endif // ASM_BATTLE_SCRIPT_INC

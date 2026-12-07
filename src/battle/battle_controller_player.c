@@ -2254,7 +2254,7 @@ static BOOL BattleControllerPlayer_CheckAttackerStatus(BattleSystem *battleSyste
             if (ctx->battleMons[ctx->battlerIdAttacker].status2 & STATUS2_CONFUSION) {
                 ctx->battleMons[ctx->battlerIdAttacker].status2 -= 1;
                 if (ctx->battleMons[ctx->battlerIdAttacker].status2 & STATUS2_CONFUSION) {
-                    if (BattleSystem_Random(battleSystem) & 1) {
+                    if (BattleSystem_Random(battleSystem) % 3 != 0) {
                         ReadBattleScriptFromNarc(ctx, NARC_a_0_0_1, BATTLE_SUBSCRIPT_CONFUSED);
                         ctx->commandNext = ctx->command;
                         ctx->command = CONTROLLER_COMMAND_RUN_SCRIPT;
@@ -2281,7 +2281,7 @@ static BOOL BattleControllerPlayer_CheckAttackerStatus(BattleSystem *battleSyste
             break;
         case 12:
             if (ctx->battleMons[ctx->battlerIdAttacker].status & STATUS_PARALYSIS && GetBattlerAbility(ctx, ctx->battlerIdAttacker) != ABILITY_MAGIC_GUARD) {
-                if (BattleSystem_Random(battleSystem) % 4 == 0) {
+                if (BattleSystem_Random(battleSystem) % 8 == 0) {
                     ctx->moveFail[ctx->battlerIdAttacker].paralysis = TRUE;
                     ReadBattleScriptFromNarc(ctx, NARC_a_0_0_1, BATTLE_SUBSCRIPT_FULLY_PARALYZED);
                     ctx->command = CONTROLLER_COMMAND_RUN_SCRIPT;
@@ -3320,12 +3320,10 @@ static void BattleControllerPlayer_ActionEnd(BattleSystem *battleSystem, BattleC
     u32 battleType = BattleSystem_GetBattleType(battleSystem);
 
     if (!(battleType & (BATTLE_TYPE_SAFARI | BATTLE_TYPE_PAL_PARK))) {
-        if (CheckStatusHealAbility(battleSystem, ctx, ctx->battlerIdAttacker, 0) == TRUE) {
-            return;
-        }
-        if (ctx->battlerIdTarget != BATTLER_NONE && CheckStatusHealAbility(battleSystem, ctx, ctx->battlerIdTarget, 0) == TRUE) {
-            return;
-        }
+        // The direct CheckStatusHealAbility calls (Gen III-V activate-on-hit heal for
+        // attacker+target) are removed: the same family already runs below via
+        // TryAbilityOnEntry case 13 (which re-runs every action), now gated on
+        // "no Mold Breaker on field" (user decision 2026-12-07).
         if (BattleControllerPlayer_TryGrantExp(ctx, ctx->command, ctx->command) == TRUE) {
             return;
         }

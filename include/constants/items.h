@@ -217,6 +217,9 @@
 #define HOLD_EFFECT_CHARGE_SKIP           99
 #define HOLD_EFFECT_PSN_USER              100
 #define HOLD_EFFECT_BRN_USER              101
+#define HOLD_EFFECT_PAR_USER              147
+#define HOLD_EFFECT_SLP_USER              148
+#define HOLD_EFFECT_FRZ_USER              149
 #define HOLD_EFFECT_DITTO_SPEED_UP        102
 #define HOLD_EFFECT_ENDURE                103
 #define HOLD_EFFECT_CRITRATE_UP_SLOWER    104
